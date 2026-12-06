@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>लिङ्गे पिङ · Lingey ping</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d10; }
+      canvas { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: pointer; }
+      #overlay { position: fixed; inset: 0; pointer-events: none; color: #fff;
+        font-family: ui-serif, Georgia, 'Noto Serif Devanagari', serif; text-shadow: 0 1px 8px rgb(0 0 0 / 55%); }
+      #loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1.1rem;
+        background: radial-gradient(120% 90% at 50% 110%, #3a2a1c 0%, #15161a 55%, #0b0d10 100%);
+        transition: opacity 1.2s ease, visibility 0s linear 1.2s; text-align: center; padding: 0 16px; }
+      #loading.done { opacity: 0; visibility: hidden; }
+      #loading h2 { margin: 0; font-size: 2.6rem; font-weight: 400; letter-spacing: .02em; }
+      #loading .sub { margin: -.6rem 0 .4rem; font-size: .95rem; opacity: .6; letter-spacing: .18em; text-transform: uppercase; }
+      #loading .track { width: min(320px, 70vw); height: 2px; background: rgb(255 255 255 / 14%); border-radius: 2px; overflow: hidden; }
+      #bar { height: 100%; background: linear-gradient(90deg, #d9a35f, #f3dcb0); transform: scaleX(0); transform-origin: left;
+        transition: transform .35s ease; }
+      #status { margin: 0; font-size: 1rem; opacity: .8; min-height: 1.4em; max-width: 36rem; }
+      #loading.failed .track { display: none; }
+      #loading.failed #status { opacity: 1; }
+      #hint { position: absolute; left: 0; right: 0; bottom: 6vh; text-align: center; transition: opacity 1.2s; }
+      #hint.gone { opacity: 0; }
+      #hint h1 { margin: 0 0 .35rem; font-size: 2.6rem; font-weight: 400; }
+      #hint p { margin: 0; font-size: 1.25rem; letter-spacing: .04em; }
+      #hint small { font-size: 1rem; opacity: .7; }
+      #stats { position: absolute; top: 12px; left: 12px; margin: 0; padding: 8px 10px; white-space: pre;
+        font: 12px/1.5 ui-monospace, Menlo, monospace; background: rgb(0 0 0 / 50%); border-radius: 6px; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view" aria-label="View from a Nepali bamboo swing"></canvas>
+    <div id="overlay">
+      <div id="hint">
+        <h1>लिङ्गे पिङ</h1>
+        <p>Hold Space to swing higher</p>
+        <p>Move the mouse or drag to look around</p>
+        <p><small>V changes the view (prototype) · Esc frees the mouse</small></p>
+      </div>
+      <pre id="stats" hidden></pre>
+      <div id="loading" role="status" aria-live="polite">
+        <h2>लिङ्गे पिङ</h2>
+        <p class="sub">Lingey ping</p>
+        <div class="track"><div id="bar"></div></div>
+        <p id="status">Tying the swing…</p>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

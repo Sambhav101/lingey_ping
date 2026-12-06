@@ -1,0 +1,16 @@
+.env*
+!.env.example
+.DS_Store
+# Third-party reference images: unknown or stock licences, never publish
+ref image:videos/
+node_modules/
+dist/
+# Review renders
+shots/
+
+# Reference photos dropped in the top folder: third-party, never publish (the project is code only)
+/*.jpg
+/*.jpeg
+/*.png
+/*.webp
+/*.jxl
