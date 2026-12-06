@@ -82,7 +82,7 @@ export function collidersFromFrames(fr: readonly BoneFrame[], out: RiderCollider
   setCap(out.neck, S, [0, 0.42, 0.012], H, [0, 0.1, 0.008], 0.047);
   const reach = BODY.shoulderHalfWidth + 0.007;
   // (These 2 mm and the hair's own capsule 3 mm slimmer than before the head came forward and
-  // down: pinched between them, a lock never settled; tests/hair.test.ts.)
+  // down: pinched between them, a lock never settled.)
   setCap(out.shoulders[0], S, [-0.03, 0.453 + SHOULDER_RISE, 0.014], S, [-reach, 0.437 + SHOULDER_RISE, 0.004], 0.05);
   setCap(out.shoulders[1], S, [0.03, 0.453 + SHOULDER_RISE, 0.014], S, [reach, 0.437 + SHOULDER_RISE, 0.004], 0.05);
   setCap(out.back[0]!, S, [-0.082, 0.37, 0.04], S, [0.082, 0.37, 0.04], 0.072);

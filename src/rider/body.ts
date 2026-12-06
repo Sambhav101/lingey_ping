@@ -31,7 +31,7 @@ export function forearmLength(frames: BoneFrame[]): number {
 /**
  * Nominal radii for the cloth print's cylinder coordinates (vertex attribute aOrg.w, m), which the
  * cloth material also reads the part from: below `mirroredBelow` the wrap is mirrored left to right
- * (arms, shins), and from `torsoFrom` up it is the body (its sewn seams). tests/rider.test.ts.
+ * (arms, shins), and from `torsoFrom` up it is the body (its sewn seams).
  */
 export const PRINT = { arm: 0.038, shin: 0.048, thigh: 0.072, torso: 0.115, mirroredBelow: 0.06, torsoFrom: 0.1 } as const;
 
@@ -148,8 +148,8 @@ export function trouserShape(fr: BoneFrame[]): Shape {
  * along -z), shared by the shape, the face material and the eye, lash and jewellery meshes.
  * `lids`: the opening between the lids, an almond (half width, half height) tilted up toward the
  * temple and set a little below the eye's centre. `mouth`: the line between the lips (stomion),
- * its corners, the height of the red of the upper and of the lower lip at the middle. Proportions
- * (tests/face.test.ts): eyes 52 mm apart, openings 28 mm, nose 32 mm across the wings, mouth 47 mm.
+ * its corners, the height of the red of the upper and of the lower lip at the middle. Proportions:
+ * eyes 52 mm apart, openings 28 mm, nose 32 mm across the wings, mouth 47 mm.
  */
 export const FACE = {
   eye: { x: 0.026, y: 0.2028, z: -0.0832, r: 0.012 },
@@ -222,7 +222,7 @@ export function headShape(fr: BoneFrame[]): Shape {
     cone(H, [0, -0.005, 0.0025], H, [0, 0.1, 0.01], 0.041, 0.033, { ...h, blend: 0.07, k: 0.018 }),
     cone(H, [0.047, 0.155, 0.022], S, [0.014, 0.445 + SHOULDER_RISE, -0.046], 0.007, 0.0056, { ...h, blend: 0.08, k: 0.018 }),
     // The throat's foot, filled where the neck meets the chest: with the head carried forward the
-    // corner there showed as a dent (tests/face.test.ts).
+    // corner there showed as a dent.
     ell(S, [0, 0.45 + SHOULDER_RISE, -0.038], [0.02, 0.034, 0.012], { ...sp, k: 0.02 }),
     // Nose: narrow at the nasion and widening steadily downward (the bridge, and under it the sides'
     // slopes), one rounded tip, the columella, the base under the tip, the wings (a small blend, so

@@ -4,7 +4,7 @@
  * beak of a chin). Horizontal sections are stacked up the head (a loft): each is a superellipse in
  * front of its widest point and an ellipse behind it. Their width, depth, widest point and
  * squareness follow standard adult female proportions (knots below, monotone cubic between them,
- * so nothing overshoots), which tests/face.test.ts measures back off the mesh. Broad soft bumps and
+ * so nothing overshoots), which is measured back off the mesh. Broad soft bumps and
  * hollows (cheekbones, the young cheek's fat, the muzzle round the teeth, the chin, the brow, the
  * temples) are offsets of the distance, and the floor of the jaw is a plane
  * from the chin up to the jaw's angles, which the neck then meets in a soft fillet.
@@ -69,7 +69,7 @@ const SECTIONS: readonly (readonly [number, number, number, number, number])[] =
   [0.08, 0.018, -0.045, 0.03, 2.3],
   // (Below the jaw's angle the widths grow evenly, so the lower edge seen from the front is one
   // curve from the chin to the jaw. With a step in them it was flat for 5 cm, then dipped in, and
-  // the chin read as a cup hung on the face. tests/face.test.ts measures it.)
+  // the chin read as a cup hung on the face.)
   [0.095, 0.024, -0.0359, 0.035, 2.21],
   [0.103, 0.0296, -0.035, 0.038, 2.27],
   [0.11, 0.0343, -0.0366, 0.04, 2.33],

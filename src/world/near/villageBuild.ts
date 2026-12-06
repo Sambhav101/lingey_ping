@@ -18,6 +18,7 @@ import { HOUSE_STRIDE } from '../hills';
 import { BROW_AHEAD, POLE_FOOT_X, POLE_FOOT_Z } from '../../core/layout';
 import { BENCH_END, BENCH_START, beyondBrow, browAhead, curvatureDrop, groundHeight } from '../terrain';
 import { coverMap, forTexels, trodden } from './cover';
+import { NEAR_LEAVES, growTree } from './branching';
 import { buildHouses } from './houseBuild';
 import { HOUSE_EAVE, HOUSE_RIDGE, type House, NEAR_RADIUS, PAD, TREES, WOODED, houseScale, nearHeight, nearSample, sunInHouse, village, woodedFlank } from './layout';
 import { buildMasonry } from './village';
@@ -132,9 +133,22 @@ export function placeCrowns(seed = 43, table: Float32Array = sightTable()): Crow
     return true;
   };
 
-  // The hand-built trees get a mass of leaf sprays inside their crowns (their own leaves are few).
+  // The hand-built trees get a mass of leaf sprays inside their crowns, held within the real leaves'
+  // extent (the crown leans and ends lower than the tree's nominal height; a mass cut to the nominal
+  // crown rises past the leaves and floats in the air).
   for (const tree of TREES) {
-    crowns.push({ x: tree.x, y: nearHeight(tree.x, tree.z) + tree.height * 0.34, z: tree.z, radius: tree.height * 0.27, height: tree.height * 0.6, tone: 0.3 + 0.5 * random(), kind: 2 });
+    const leaves = growTree(tree.seed, tree.height, NEAR_LEAVES.density, NEAR_LEAVES.size).leaves;
+    const ys = leaves.map((l) => l.p[1]).sort((a, b) => a - b);
+    const low = ys[Math.floor(ys.length * 0.05)]!;
+    const high = ys[Math.floor(ys.length * 0.95)]!;
+    const mx = leaves.reduce((n, l) => n + l.p[0], 0) / leaves.length;
+    const mz = leaves.reduce((n, l) => n + l.p[2], 0) / leaves.length;
+    const reach = leaves.map((l) => Math.hypot(l.p[0] - mx, l.p[2] - mz)).sort((a, b) => a - b)[Math.floor(leaves.length * 0.8)]!;
+    // The sprays fill the instance from 0.1 to 0.92 of its height (props.ts).
+    const bottom = low + (high - low) * 0.12;
+    const top = high - (high - low) * 0.08;
+    const height = (top - bottom) / 0.82;
+    crowns.push({ x: tree.x + mx, y: nearHeight(tree.x, tree.z) - 0.05 + bottom - 0.1 * height, z: tree.z + mz, radius: reach * 0.9, height, tone: 0.3 + 0.5 * random(), kind: 2 });
   }
   // Trees down the slope and among the terraces of the bench, in groves.
   for (let n = 0, count = 0; n < 5200 && count < 520; n++) {

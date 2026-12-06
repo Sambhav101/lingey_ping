@@ -5,7 +5,7 @@
 import * as THREE from 'three/webgpu';
 import { noise3 } from '../../core/random';
 import { createTube } from '../../core/tube';
-import { along, cross, growTree, norm, type Skeleton, type V3 } from './branching';
+import { NEAR_LEAVES, along, cross, growTree, norm, type Skeleton, type V3 } from './branching';
 import { TREES, nearHeight, type TreeSite } from './layout';
 import { PlantBuilder, lerp3, rgb } from './plantArrays';
 import { createPlantMesh, type PlantArrays } from './plants';
@@ -28,11 +28,22 @@ const TREE: Palette = {
   leafTurned: rgb(0x93802f),
 };
 
-/** More and larger leaves than growTree's defaults, so the near crowns close up instead of showing sky through. */
-const LEAF_DENSITY = 1.35;
-const LEAF_SIZE = 1.3;
-
 const point = new THREE.Vector3();
+
+/**
+ * Bark relief at `angle` round a branch and `along` metres up it: 0 in a furrow, 1 on a plate.
+ * Ridges run up the branch, wander as they climb, split and rejoin; the trunk's are wide and deep,
+ * a twig's fine.
+ */
+function barkPlate(angle: number, along: number, seed: number, trunk: boolean): number {
+  const ridges = trunk ? 18 : 8;
+  const wander = 1.6 * noise3(Math.cos(angle) * 1.3 + seed, Math.sin(angle) * 1.3, along * 0.55);
+  const split = 0.5 * noise3(Math.cos(angle) * 3.1 + seed * 2, Math.sin(angle) * 3.1, along * 1.4);
+  const ridge = Math.abs(Math.sin(angle * ridges * 0.5 + wander + split));
+  // Short cross-cracks break the long plates, as on an old trunk.
+  const crack = noise3(Math.cos(angle) * 2 + seed, along * 4.5, Math.sin(angle) * 2);
+  return Math.min(1, Math.max(0, ridge * 1.25 - 0.15 + 0.22 * crack));
+}
 
 function addPlant(builder: PlantBuilder, skeleton: Skeleton, site: TreeSite, palette: Palette, phase: number): void {
   const ground = nearHeight(site.x, site.z) - 0.05;
@@ -42,17 +53,19 @@ function addPlant(builder: PlantBuilder, skeleton: Skeleton, site: TreeSite, pal
     // (Twigs to the last order: thin, but they show through a crown that no longer hides them.)
     if (branch.depth > 4) continue;
     const length = Math.hypot(branch.c[0] - branch.a[0], branch.c[1] - branch.a[1], branch.c[2] - branch.a[2]);
-    const segments = branch.depth === 0 ? 26 : branch.depth > 2 ? 4 : 8;
-    const sides = branch.depth === 0 ? 16 : branch.depth > 2 ? 5 : 7;
+    const segments = branch.depth === 0 ? 120 : branch.depth === 1 ? 32 : branch.depth > 2 ? 4 : 12;
+    const sides = branch.depth === 0 ? 96 : branch.depth === 1 ? 32 : branch.depth > 2 ? 5 : 14;
     const lobes = 3 + (site.seed % 3);
     const tube = createTube(
       {
         segments,
         sides,
         radius: (t, angle) => {
-          const r = branch.r0 + (branch.r1 - branch.r0) * t;
-          // Bark: ridged and lumpy, never a turned cylinder; the trunk spreads into buttress roots at its foot.
-          const bark = 1 + 0.07 * noise3(Math.cos(angle) * 2.2 + site.seed, Math.sin(angle) * 2.2, t * length * 1.6) + 0.035 * Math.sin(angle * 9 + t * length * 3 + site.seed);
+          // Twigs keep a floor, so they stay a visible line from across the hill instead of vanishing.
+          const r = Math.max(branch.r0 + (branch.r1 - branch.r0) * t, branch.depth >= 3 ? 0.006 : 0);
+          // Bark: ridged and furrowed, never a turned cylinder; the trunk spreads into buttress roots at its foot.
+          const depth = branch.depth <= 1 ? 0.085 : 0.04;
+          const bark = 1 - depth * (1 - barkPlate(angle, t * length, site.seed, branch.depth === 0)) + 0.03 * noise3(Math.cos(angle) * 2.2 + site.seed, Math.sin(angle) * 2.2, t * length * 1.6);
           return r * bark * (branch.depth === 0 ? 1 + (1 - t) ** 9 * (0.55 + 0.55 * Math.cos(angle * lobes + site.seed)) : 1);
         },
       },
@@ -63,16 +76,27 @@ function addPlant(builder: PlantBuilder, skeleton: Skeleton, site: TreeSite, pal
     );
     const g = tube.geometry;
     const pos = g.getAttribute('position');
+    // The tube's own normals are radial; the furrows need the carved surface's, to catch the light.
+    g.computeVertexNormals();
     const nor = g.getAttribute('normal');
+    for (let i = 0; i <= segments; i++) {
+      const first = i * (sides + 1);
+      const last = first + sides;
+      // The seam vertex is duplicated: one normal for both.
+      nor.setXYZ(first, nor.getX(first) + nor.getX(last), nor.getY(first) + nor.getY(last), nor.getZ(first) + nor.getZ(last));
+      const [nx, ny, nz] = norm([nor.getX(first), nor.getY(first), nor.getZ(first)]);
+      nor.setXYZ(first, nx, ny, nz);
+      nor.setXYZ(last, nx, ny, nz);
+    }
     const tex = g.getAttribute('uv');
     const base = builder.P.length / 3;
     for (let i = 0; i < pos.count; i++) {
       point.fromBufferAttribute(pos, i);
-      // Furrowed bark: dark fissures running up the trunk, paler plates between, grey-green lichen in patches.
-      const fissure = noise3(tex.getX(i) * 9 + site.seed, tex.getY(i) * 0.9, 1.7);
-      const streak = Math.min(1, Math.max(0, 0.5 + 1.6 * fissure + 0.25 * Math.sin(tex.getX(i) * 37 + tex.getY(i) * 1.3 + site.seed)));
-      const lichen = Math.max(0, noise3(point.x * 2.1, point.y * 1.3, point.z * 2.1 + site.seed) - 0.15) * 1.6;
-      const c = lerp3(lerp3(palette.bark, palette.barkDark, Math.min(1, streak * 0.95 + Math.max(0, 0.5 - point.y + ground) * 0.6)), LICHEN, Math.min(lichen, 0.6));
+      // Furrowed bark: dark in the furrows, paler plates between, grey-green lichen in patches.
+      const plate = barkPlate(tex.getX(i) * Math.PI * 2, tex.getY(i), site.seed, branch.depth === 0);
+      const streak = 1 - plate ** 0.8 + 0.1 * noise3(tex.getX(i) * 17 + site.seed, tex.getY(i) * 3.1, 1.7);
+      const lichen = Math.max(0, noise3(point.x * 2.1, point.y * 1.3, point.z * 2.1 + site.seed) - 0.15) * 1.6 * plate;
+      const c = lerp3(lerp3(palette.bark, palette.barkDark, Math.min(1, Math.max(0, streak) * 0.95 + Math.max(0, 0.5 - point.y + ground) * 0.6)), LICHEN, Math.min(lichen, 0.6));
       builder.vertex(point.x, point.y, point.z, [nor.getX(i), nor.getY(i), nor.getZ(i)], c, site.x, site.z, Math.max(point.y - ground, 0), phase, [0, 0]);
     }
     const index = g.getIndex()!;
@@ -123,7 +147,7 @@ function addPlant(builder: PlantBuilder, skeleton: Skeleton, site: TreeSite, pal
 /** Geometry of the near trees (pure; runs in a build worker). */
 export function buildTreeArrays(): PlantArrays {
   const trees = new PlantBuilder();
-  TREES.forEach((site, i) => addPlant(trees, growTree(site.seed, site.height, LEAF_DENSITY, LEAF_SIZE), site, TREE, i * 0.21));
+  TREES.forEach((site, i) => addPlant(trees, growTree(site.seed, site.height, NEAR_LEAVES.density, NEAR_LEAVES.size), site, TREE, i * 0.21));
   return trees.arrays();
 }
 
