@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { job, toGeometry } from '../../app/jobs';
+import { geometryScale } from '../../app/quality';
 import { cellMeshes } from '../../render/cells';
 import type { Frame, Part } from '../../core/types';
 import { createCoverTexture, createGroundMaterial } from './ground';
@@ -18,9 +19,10 @@ import { createTrees } from './trees';
 import { createWind } from './wind';
 
 /** `noise` is the shared baked noise texture every ground material samples. */
-export async function createNear(scene: THREE.Scene, noise: THREE.Texture): Promise<Part> {
+export async function createNear(scene: THREE.Scene, noise: THREE.Texture, detail = 1): Promise<Part> {
   const wind = createWind();
-  const [groundData, grassField, treeArrays, village] = await Promise.all([job('ground', null), job('grass', null), job('trees', null), job('village', null)]);
+  const scale = geometryScale(detail);
+  const [groundData, grassField, treeArrays, village] = await Promise.all([job('ground', { scale }), job('grass', { scale }), job('trees', { scale }), job('village', null)]);
 
   const cover = createCoverTexture(village.map);
   const ground = new THREE.Mesh(toGeometry(groundData, false), createGroundMaterial(noise, cover));

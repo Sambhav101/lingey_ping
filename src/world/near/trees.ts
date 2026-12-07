@@ -144,10 +144,10 @@ function addPlant(builder: PlantBuilder, skeleton: Skeleton, site: TreeSite, pal
   }
 }
 
-/** Geometry of the near trees (pure; runs in a build worker). */
-export function buildTreeArrays(): PlantArrays {
+/** Geometry of the near trees (pure; runs in a build worker). A `scale` under 1 grows fewer, larger leaves to cover as much. */
+export function buildTreeArrays(scale = 1): PlantArrays {
   const trees = new PlantBuilder();
-  TREES.forEach((site, i) => addPlant(trees, growTree(site.seed, site.height, NEAR_LEAVES.density, NEAR_LEAVES.size), site, TREE, i * 0.21));
+  TREES.forEach((site, i) => addPlant(trees, growTree(site.seed, site.height, NEAR_LEAVES.density * scale, NEAR_LEAVES.size / Math.sqrt(scale)), site, TREE, i * 0.21));
   return trees.arrays();
 }
 

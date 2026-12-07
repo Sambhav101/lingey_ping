@@ -31,7 +31,15 @@ export function groundRings(): number[] {
   return radii;
 }
 
-export function buildGroundGeometry(columns = 576): THREE.BufferGeometry {
+/** Columns round the meadow at full detail. */
+const GROUND_COLUMNS = 576;
+
+/** The meadow's columns for a `scale` of full detail, in whole multiples of 24 (so the ground's cells still divide it). */
+export function groundColumns(scale = 1): number {
+  return Math.round((GROUND_COLUMNS * scale) / 24) * 24;
+}
+
+export function buildGroundGeometry(columns = GROUND_COLUMNS): THREE.BufferGeometry {
   const radii = groundRings();
   const rows = radii.length;
   const position = new Float32Array(rows * columns * 3);

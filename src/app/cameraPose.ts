@@ -169,9 +169,16 @@ export function cameraForward(camera: Readonly<CameraPose>, out: Vec3): Vec3 {
 /** The screen shape the views are composed for: 16:9. */
 export const DESIGN_ASPECT = 16 / 9;
 
-/** Keep the horizontal view on screens narrower than DESIGN_ASPECT (up to a sane limit). */
+/**
+ * The widest the vertical view gets on a narrow screen, degrees. A flat projection stretches what
+ * lies at the top and bottom edges by 1 / cos(angle) squared: 2.4 times at 50 degrees (a near-square
+ * window at 100), 1.7 at 40.
+ */
+export const MAX_VERTICAL_FOV = 80;
+
+/** Keep the horizontal view on screens narrower than DESIGN_ASPECT (up to MAX_VERTICAL_FOV). */
 export function fovForAspect(fov: number, aspect: number): number {
   if (aspect >= DESIGN_ASPECT) return fov;
   const vertical = (2 * Math.atan((Math.tan((fov * DEG) / 2) * DESIGN_ASPECT) / aspect)) / DEG;
-  return Math.min(vertical, 100);
+  return Math.max(fov, Math.min(vertical, MAX_VERTICAL_FOV));
 }

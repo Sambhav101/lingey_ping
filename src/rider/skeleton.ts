@@ -118,7 +118,7 @@ const headUp = v();
  * The head is modelled up from its frame's origin, the chin some 10 cm above it. With no drop (and
  * the head laid along that line) the chin stood 14 cm over the notch of the breastbone and the neck
  * read as a long stalk; kept short: now 7 cm, 8.4 upright at rest.
- * (Hair resting on the shoulders limits how low.) The eyes view's camera does
+ * (Hair resting on the shoulders limits how low: tests/hair.test.ts.) The eyes view's camera does
  * not move: it follows the sim's eye point.
  */
 export const HEAD_DROP = 0.045;

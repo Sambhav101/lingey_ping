@@ -41,8 +41,8 @@ interface Ridge {
 /** Overlapping ridge lines beyond the head of the valley, near to far, each fading bluer. */
 export const RIDGES: readonly Ridge[] = [
   { d: 9800, h: 520, slope: 0.4, wobble: 1100, vary: 240, relief: 120 },
-  { d: 13200, h: 1150, slope: 0.38, wobble: 1300, vary: 280, relief: 140 },
-  { d: 17000, h: 1800, slope: 0.36, wobble: 1600, vary: 320, relief: 160 },
+  { d: 13200, h: 1500, slope: 0.38, wobble: 1300, vary: 280, relief: 140 },
+  { d: 17000, h: 2300, slope: 0.36, wobble: 1600, vary: 320, relief: 160 },
   { d: 21500, h: 2400, slope: 0.34, wobble: 1900, vary: 340, relief: 180 },
 ];
 

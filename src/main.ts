@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { DESIGN_ASPECT, clampLook, type Look } from './app/cameraPose';
+import { DESIGN_ASPECT, VIEWS, clampLook, type Look } from './app/cameraPose';
 import { endJobs, onJobProgress } from './app/jobs';
 import { createInput } from './app/input';
+import { pickQuality } from './app/quality';
 import { createResolutionScaler, fullPixelRatio } from './app/resolution';
 import { createRig, createRigUpdater } from './app/rig';
 import { SHOTS } from './app/shots';
@@ -33,7 +34,7 @@ interface Stats {
 declare global {
   interface Window {
     /** Read by tools/capture.mjs. */
-    __lingey: { ready: boolean; error: string | null; buildMs: number; stats?: () => Stats };
+    __lingey: { ready: boolean; error: string | null; buildMs: number; stats?: () => Stats; scene?: THREE.Scene };
   }
 }
 
@@ -44,7 +45,14 @@ const params = new URLSearchParams(location.search);
 const shot = SHOTS[params.get('shot') ?? ''];
 const autopump = params.has('autopump');
 const fixedSize = params.get('res')?.split('x').map(Number);
-const detail = Number(params.get('detail') ?? 1);
+/** Full on a laptop or desktop, medium on a touch screen; ?quality=full|medium chooses. */
+const touch = window.matchMedia('(pointer: coarse)').matches;
+document.body.classList.toggle('touch', touch);
+const quality = pickQuality(location.search, touch);
+const detail = Number(params.get('detail') ?? quality.detail);
+/** Test the first-person view's field of view: ?fov=62 (vertical degrees; the default stays). */
+const testFov = Number(params.get('fov'));
+if (testFov >= 30 && testFov <= 110) VIEWS.eyes.fov = testFov;
 /** Debug head turn: ?look=yaw,pitch in degrees. */
 const debugLook = params.get('look')?.split(',').map((v) => (Number(v) * Math.PI) / 180);
 /** Debug close-ups: ?cam=x,y,z,tx,ty,tz in the seat frame (position, then target), optional ,fov. */
@@ -63,7 +71,10 @@ function showProgress(fraction: number, text?: string): void {
   element('bar').style.transform = `scaleX(${Math.min(Math.max(fraction, 0), 1).toFixed(3)})`;
   if (text) element('status').textContent = text;
 }
-
+/** The first 200 characters of what went wrong, for the loading screen. */
+function describe(error: unknown): string {
+  return String(error instanceof Error ? error.message : error).slice(0, 200);
+}
 /** WebGPU, or the WebGL 2 fallback three.js drops to without it (checked on a spare canvas). */
 function canRender(): boolean {
   if ('gpu' in navigator) return true;
@@ -87,10 +98,13 @@ function showFailure(text: string): void {
 
 async function start(): Promise<void> {
   const began = performance.now();
-  if (!canRender()) throw new Unsupported('no WebGPU or WebGL 2');
+  // Phones and tablets cannot run the scene yet (it never reached a playable speed on a phone);
+  // ?quality=medium|full still tries, for testing.
+  if (touch && !params.has('quality')) throw new Unsupported("Lingey ping isn't supported on phones and tablets yet. Please open it on a laptop or desktop.");
+  if (!canRender()) throw new Unsupported('This browser cannot draw the swing: it needs WebGPU or WebGL 2, and neither is available here. Try a recent Chrome, Edge, Safari or Firefox on a laptop or desktop, with hardware acceleration on.');
   // The slow geometry is built in workers: start all of it now, the world's (longest) first.
-  onJobProgress((done, total) => showProgress(0.05 + 0.85 * (done / Math.max(total, 1))));
-  prefetchWorld();
+  onJobProgress((done, total) => showProgress(0.05 + 0.85 * (done / Math.max(total, 1)), 'Building the land, the trees and the swing…'));
+  prefetchWorld(detail);
   void riderSurfaces(detail);
   const canvas = element('view') as HTMLCanvasElement;
   const renderer = new THREE.WebGPURenderer({
@@ -99,6 +113,8 @@ async function start(): Promise<void> {
     // Far snow range and rope fibres in one view: needs float depth, reversed.
     reversedDepthBuffer: true,
     powerPreference: 'high-performance',
+    // ?webgl draws with the WebGL 2 fallback even where WebGPU is there (to see what Firefox or an older phone gets).
+    forceWebGL: params.has('webgl'),
     trackTimestamp: params.has('stats') || params.has('perf'),
   });
   await renderer.init();
@@ -124,8 +140,10 @@ async function start(): Promise<void> {
   const parts: Part[] = [await world, structure, await rider];
   scene.add(...staging.children);
   endJobs();
+  // (For tools/capture and debugging only: it keeps the scene reachable from the page.)
+  if (shot || params.has('stats')) window.__lingey.scene = scene;
   const pipeline = createPipeline(context);
-  showProgress(0.92, 'Waiting for the light…');
+  showProgress(0.92, 'Almost ready…');
   // Let the bar paint before the first frame compiles every shader (a few hundred ms, blocking).
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
   const sound = createSoundscape();
@@ -136,13 +154,14 @@ async function start(): Promise<void> {
   // Already swaying gently, as if someone had given a first push.
   swing.place((6 * Math.PI) / 180, 0, NEUTRAL_LEAN);
 
-  const scaler = createResolutionScaler();
+  // (A phone may go well under half the pixels: it is the touch devices' medium build that has the room.)
+  const scaler = createResolutionScaler(1000 / 60, detail < 1 ? 0.3 : 0.5);
   const adapt = !shot && !params.has('noadapt');
   function resize(): void {
     // (A hidden or collapsed window has no size, and a render target cannot be empty.)
     const width = Math.max(fixedSize?.[0] ?? window.innerWidth, 1);
     const height = Math.max(fixedSize?.[1] ?? window.innerHeight, 1);
-    const ratio = fixedSize ? 1 : fullPixelRatio(width, height, window.devicePixelRatio) * scaler.scale;
+    const ratio = fixedSize ? 1 : fullPixelRatio(width, height, window.devicePixelRatio, quality.maxWidth, quality.maxHeight) * scaler.scale;
     renderer.setPixelRatio(ratio);
     renderer.setSize(width, height, !fixedSize);
     camera.aspect = width / height;
@@ -154,10 +173,13 @@ async function start(): Promise<void> {
   const stats = element('stats');
   stats.hidden = !params.has('stats');
   const hint = element('hint');
-  const input = createInput(canvas, {
+  const input = createInput(document.body, {
     onGesture: () => sound.start(),
     onToggleView: () => {
       view = view === 'eyes' ? 'behind' : 'eyes';
+    },
+    onToggleMute: () => {
+      sound.toggleMute();
     },
     onToggleStats: () => {
       stats.hidden = !stats.hidden;
@@ -268,14 +290,16 @@ async function start(): Promise<void> {
     pipeline.render();
 
     frames += 1;
+    // The loading screen goes once a few frames are up (not after 40: a phone drawing one frame in
+    // several seconds would sit behind it for minutes, as the scene crawled).
+    if (frames === 6) element('loading').classList.add('done');
     if (frames === 40) {
       window.__lingey.buildMs = performance.now() - began;
       window.__lingey.ready = true;
-      element('loading').classList.add('done');
     }
     intervals.push(interval);
     if (intervals.length > 240) intervals.shift();
-    if (adapt && !fixedSize && frames > 90 && scaler.sample(interval)) resize();
+    if (adapt && !fixedSize && frames > 6 && scaler.sample(interval, frames > 90)) resize();
 
     if (pumping) pumped += dt;
     hint.classList.toggle('gone', pumped > HINT_SECONDS);
@@ -306,7 +330,9 @@ start().catch((error: unknown) => {
   window.__lingey.error = String(error instanceof Error ? error.stack : error);
   showFailure(
     error instanceof Unsupported
-      ? 'This browser cannot draw the swing: it needs WebGPU or WebGL 2. Try a recent Chrome, Edge, Safari or Firefox on a laptop.'
-      : 'Something went wrong while building the swing. Reloading the page may help.',
+      ? error.message
+      : `Something went wrong while building the swing. Reloading the page may help. (${describe(error)})`,
   );
 });
+// Anything that escapes (a worker running out of memory, a lost context) is said on the loading screen too.
+window.addEventListener('unhandledrejection', (event) => element('loading').classList.contains('done') || showFailure(`Something went wrong: ${describe(event.reason)}`));

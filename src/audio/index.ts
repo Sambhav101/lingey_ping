@@ -23,12 +23,16 @@ interface Graph {
   birds: AudioBuffer[];
 }
 
+/** The mix's overall level when not muted. */
+const MASTER = 0.8;
+
 export function createSoundscape(): Soundscape {
   let graph: Graph | null = null;
+  let muted = false;
   const random = createRandom(911);
   const mix = createWindMix();
   const detect = createCreakDetector();
-  let nextBird = 3;
+  let nextBird = 8;
 
   function buffer(context: AudioContext, samples: Float32Array<ArrayBuffer>): AudioBuffer {
     const out = context.createBuffer(1, samples.length, context.sampleRate);
@@ -61,7 +65,8 @@ export function createSoundscape(): Soundscape {
     const context = new AudioContext();
     const master = context.createGain();
     master.gain.setValueAtTime(0, context.currentTime);
-    master.gain.linearRampToValueAtTime(0.8, context.currentTime + 2);
+    // (Fades in over two seconds, unless it was muted before it started.)
+    if (!muted) master.gain.linearRampToValueAtTime(MASTER, context.currentTime + 2);
     const limiter = context.createDynamicsCompressor();
     limiter.threshold.value = -10;
     limiter.ratio.value = 8;
@@ -138,6 +143,16 @@ export function createSoundscape(): Soundscape {
       graph ??= build();
       if (graph.context.state === 'suspended') void graph.context.resume();
     },
+    toggleMute() {
+      muted = !muted;
+      if (graph) {
+        const { gain } = graph.master;
+        const now = graph.context.currentTime;
+        gain.cancelScheduledValues(now);
+        gain.setTargetAtTime(muted ? 0 : MASTER, now, 0.05);
+      }
+      return muted;
+    },
     update(frame: Frame) {
       const event = detect(frame.swing);
       if (!graph || graph.context.state !== 'running') return;
@@ -161,7 +176,7 @@ export function createSoundscape(): Soundscape {
         }
       }
       if (frame.time > nextBird) {
-        nextBird = frame.time + 4 + random() * 9;
+        nextBird = frame.time + 14 + random() * 26;
         play(g, g.birds, 0.015 + 0.035 * random(), random() * 1.8 - 0.9, 3000 + 2500 * random());
       }
     },

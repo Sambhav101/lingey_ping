@@ -12,6 +12,7 @@ export const SUN_INTENSITY = 8.5;
 
 /** Shadow casters live in this box: the frame, ropes, rider and near meadow (x±6, z±10, y 0..11). */
 const CASTERS = new THREE.Box3(new THREE.Vector3(-7, -0.5, -11), new THREE.Vector3(7, 11.5, 11));
+/** The soft filter's reach is set against this side whatever the map's own, so a smaller map keeps the same softness. */
 const SHADOW_MAP = 4096;
 const SHADOW_RADIUS = 5;
 
@@ -36,7 +37,9 @@ const softShadow = Fn(({ depthTexture, shadowCoord }: any) => {
   return sum.mul(1 / 5);
 });
 
-export function createSun(scene: THREE.Scene): THREE.DirectionalLight {
+/** `detail` below 1 (medium quality) halves the shadow map's side, a quarter of its memory. */
+export function createSun(scene: THREE.Scene, detail = 1): THREE.DirectionalLight {
+  const mapSize = detail < 1 ? SHADOW_MAP / 2 : SHADOW_MAP;
   const sun = new THREE.DirectionalLight(new THREE.Color(SUN_COLOR), SUN_INTENSITY);
   const center = CASTERS.getCenter(new THREE.Vector3());
   sun.target.position.copy(center);
@@ -65,7 +68,7 @@ export function createSun(scene: THREE.Scene): THREE.DirectionalLight {
   // Long enough to reach receivers ~40 m down-sun of the frame (its shadow at 20 degrees).
   camera.far = -bounds.min.z + 120;
   camera.updateProjectionMatrix();
-  sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+  sun.shadow.mapSize.set(mapSize, mapSize);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.015;
   // A ~0.5 degree sun gives centimetre penumbrae at rope-to-ground distances.

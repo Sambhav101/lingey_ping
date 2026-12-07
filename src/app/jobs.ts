@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three/webgpu';
 import type { GeometryData, JobName, Jobs } from './jobRunner';
+import { areaScale } from './quality';
 
 interface Pending {
   resolve: (value: unknown) => void;
@@ -35,12 +36,14 @@ function dispatch(): void {
  */
 export function jobCost(name: JobName, arg: unknown): number {
   switch (name) {
-    case 'band':
-      return [1600, 2000, 3200, 1250][arg as number] ?? 2000;
+    case 'band': {
+      const { index, scale } = arg as Jobs['band']['arg'];
+      return ([1600, 2000, 3200, 1250][index] ?? 2000) * areaScale(scale);
+    }
     case 'part':
       return { hands: 2250, head: 2100, top: 1350, feet: 1300, trousers: 1200, cap: 300 }[(arg as Jobs['part']['arg']).name];
     case 'ground':
-      return 2650;
+      return 2650 * (arg as Jobs['ground']['arg']).scale;
     case 'hairline':
       return 550;
     case 'dupatta':
@@ -50,7 +53,7 @@ export function jobCost(name: JobName, arg: unknown): number {
     case 'village':
       return 1650;
     case 'grass':
-      return 1450;
+      return 1450 * areaScale((arg as Jobs['grass']['arg']).scale);
     default:
       return 750;
   }

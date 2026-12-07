@@ -51,4 +51,6 @@ export interface Soundscape {
   /** Must be called from a user gesture. Safe to call again. */
   start(): void;
   update(frame: Frame): void;
+  /** Silences or restores the whole mix (works before the sound has started); returns whether it is now muted. */
+  toggleMute(): boolean;
 }

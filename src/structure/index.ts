@@ -18,6 +18,8 @@ import { CROWN_STIFFNESS, CULM_STIFFNESS, freeLift, growCrown, poleSway, type Po
 import { rockGeometry } from '../world/near/pebbles';
 import {
   createBambooMaterial,
+  createLogEndMaterial,
+  createLogMaterial,
   createCordMaterial,
   createFuzzMaterial,
   createFootingMaterial,
@@ -34,7 +36,6 @@ import {
   lashingLoop,
   nearestNode,
   nodeSwelling,
-  planBar,
   planFrame,
 } from './plan';
 import {
@@ -103,6 +104,21 @@ function culmGeometry(culm: Culm, sides: number, seed: number, sway: PoleSway | 
   return g;
 }
 
+/** The crossbar log: straight, a little uneven, as thick as the lashings expect. */
+function logGeometry(): THREE.BufferGeometry {
+  const half = CROSSBAR_HALF + BAR_OVERHANG;
+  return createTube(
+    {
+      segments: 48,
+      sides: 40,
+      radius: (t, angle) => BAR_RADIUS * (1 + 0.025 * noise3(t * 9, Math.cos(angle) * 1.3, Math.sin(angle) * 1.3)),
+    },
+    (t, out) => {
+      out.set(-half + 2 * half * t, PIVOT_HEIGHT, 0);
+    },
+  ).geometry;
+}
+
 /** A tube through a list of points (linear between them), radius r. */
 function polylineTube(points: THREE.Vector3[], r: number, sides: number): THREE.BufferGeometry {
   const last = points.length - 1;
@@ -117,6 +133,9 @@ interface Joint {
   centre: THREE.Vector3;
   /** Points on the lashing surface, for tucking straw into. */
   surface: THREE.Vector3[];
+  /** The bar's centre at the crossing and the frapping just below it: the straw is packed in between. */
+  top: THREE.Vector3;
+  bottom: THREE.Vector3;
 }
 
 /** Many-turn lashing at one crossing: coils on the bar each side, frapping round the poles, diagonals. */
@@ -184,53 +203,64 @@ function lashJoint(
     geometry.push(polylineTube(knot, CORD * 0.95, 6), polylineTube(tail, CORD * (0.8 + 0.2 * random()), 6));
     surface.push(tail[tail.length - 1]!);
   }
-  return { geometry, joint: { centre: barCentre.clone().lerp(crossing, 0.5), surface } };
+  return { geometry, joint: { centre: barCentre.clone().lerp(crossing, 0.5), surface, top: barCentre.clone(), bottom: crossing.clone().addScaledVector(up, -0.16) } };
 }
 
 const STRAW = [0xb8a26c, 0xa8925e, 0xc9b887, 0x958564, 0x7d6f50, 0xbfae7c, 0xd0c294, 0x6f6450, 0x8a7c62, 0xa3935f].map((c) => new THREE.Color(c));
 
-/** Shaggy straw bundles tucked under a lashing, flaring out and drooping. */
+/** Colour of the string a bunch of straw is tied with. */
+const BINDING = new THREE.Color(0x8a7650);
+
+/**
+ * The cushion at one crossing: full bunches of straw packed one after another into the fork of
+ * the poles from where the log sits down to the frapping below it, so that no bare gap is left
+ * and the log never rests on the bare bamboo. Each bunch lies along the poles, bulges at its
+ * middle, frays at its ends and is tied round its waist.
+ */
 function strawTufts(strips: Strips, joint: Joint, random: Random): void {
-  const bundles = 16;
-  const tmp = new THREE.Color();
-  for (let k = 0; k < bundles; k++) {
-    const anchor = joint.surface[Math.floor(random() * joint.surface.length)]!;
-    const out = anchor.clone().sub(joint.centre).normalize();
-    // A wad of dry grass packed under the cord: it stands out a hand's breadth, then hangs.
-    const dir = out.multiplyScalar(0.45).add(new THREE.Vector3(0, -0.9, 0)).normalize();
-    const straws = 70 + Math.floor(random() * 50);
+  const span = joint.bottom.clone().sub(joint.top);
+  const length = span.length();
+  const dir = span.clone().divideScalar(length || 1);
+  const e1 = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 0, 1));
+  if (e1.lengthSq() < 1e-4) e1.set(1, 0, 0);
+  e1.normalize();
+  const e2 = new THREE.Vector3().crossVectors(dir, e1).normalize();
+  const bunches = Math.max(3, Math.ceil(length / 0.09));
+  const colour = new THREE.Color();
+  const p = new THREE.Vector3();
+  for (let k = 0; k < bunches; k++) {
+    const centre = joint.top.clone().addScaledVector(dir, length * ((k + 0.5) / bunches));
+    const half = Math.max(0.09, (length / bunches) * 0.85);
+    const radius = 0.068 + 0.016 * random();
     const phase = random();
-    const length = 0.16 + random() * 0.2;
-    for (let i = 0; i < straws; i++) {
-      const d = dir
-        .clone()
-        .add(new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).multiplyScalar(0.5))
-        .normalize();
-      // Mostly short and bent; a few long stalks escape.
-      const len = length * (0.35 + 0.75 * random()) * (random() < 0.06 ? 1.9 : 1);
-      const droop = 0.8 + random() * 2.2;
-      const root = anchor.clone().add(new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).multiplyScalar(0.07));
-      // Start under the lashing.
-      root.addScaledVector(d, -0.03);
+    // The tie round its waist.
+    const ring: THREE.Vector3[] = [];
+    const widths: number[] = [];
+    for (let j = 0; j <= 28; j++) {
+      const angle = (j / 14) * Math.PI * 2;
+      ring.push(centre.clone().addScaledVector(dir, 0.012 * (j / 28)).addScaledVector(e1, Math.cos(angle) * radius * 0.82).addScaledVector(e2, Math.sin(angle) * radius * 0.82));
+      widths.push(0.0075);
+    }
+    strips.add(ring, widths, dir, BINDING, 0.5, [centre.x, centre.z, phase]);
+    for (let i = 0; i < 340; i++) {
+      const r = radius * Math.sqrt(random());
+      const angle = random() * Math.PI * 2;
+      const reach = half * (0.5 + 0.5 * random()) * (random() < 0.07 ? 1.3 : 1);
+      const x0 = (random() - 0.5) * 0.04;
       const pts: THREE.Vector3[] = [];
-      const widths: number[] = [];
+      const w: number[] = [];
       const seg = 6;
-      const curl = (random() - 0.5) * 1.2;
-      const kinkAt = 1 + Math.floor(random() * 4), kink = (random() - 0.5) * 0.05;
       for (let j = 0; j <= seg; j++) {
-        const s = (j / seg) * len;
-        pts.push(
-          root
-            .clone()
-            .addScaledVector(d, s)
-            .add(new THREE.Vector3(curl * s * s + (j >= kinkAt ? kink * (j - kinkAt + 1) * 0.3 : 0), -droop * s * s, (j >= kinkAt ? kink * (j - kinkAt + 1) * 0.3 : 0))),
-        );
-        widths.push(0.0042 * (1 - 0.6 * (j / seg)) * (0.5 + 1.0 * random()));
+        const u = (j / seg) * 2 - 1;
+        // Gathered at the waist, spread out toward the ends.
+        const spread = 0.6 + 0.55 * Math.abs(u) ** 2;
+        p.copy(centre).addScaledVector(dir, x0 + u * reach).addScaledVector(e1, Math.cos(angle) * r * spread).addScaledVector(e2, Math.sin(angle) * r * spread);
+        pts.push(p.clone());
+        w.push(0.0095 * (1 - 0.45 * Math.abs(u)) * (0.6 + 0.8 * random()));
       }
-      // Darker inside the wad, where the light does not reach.
-      tmp.copy(STRAW[Math.floor(random() * STRAW.length)]!).multiplyScalar((0.55 + 0.6 * random()) * (0.6 + 0.4 * Math.min(len / 0.2, 1)));
-      const across = new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5);
-      strips.add(pts, widths, across, tmp, 0.5, [root.x, root.z, phase + random() * 0.15]);
+      // Darker deep inside, paler toward the ends.
+      colour.copy(STRAW[Math.floor(random() * STRAW.length)]!).multiplyScalar((0.36 + 0.3 * random()) * (0.75 + 0.25 * Math.min(1, reach / half)));
+      strips.add(pts, w, new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5), colour, 0.5, [centre.x, centre.z, phase + random() * 0.15]);
     }
   }
 }
@@ -497,7 +527,6 @@ export function createStructure({ rig, detail }: BuildContext): Part {
 
   // Static frame.
   const pairs = planFrame();
-  const bar = planBar();
   const culms: THREE.BufferGeometry[] = [];
   // Each pole's free top sways about its lashing, and carries its crown of leaves with it.
   const crowns = new PlantBuilder();
@@ -508,9 +537,10 @@ export function createStructure({ rig, detail }: BuildContext): Part {
       growCrown(crowns, pole, 300 + pi * 2 + i, sway);
     }),
   );
-  culms.push(culmGeometry(bar, 22, 9, null));
+  // (The crossbar is a log, not a culm: it has its own geometry and material.)
   const bamboo = createBambooMaterial(noise, wind);
   rig.scene.add(shadowed(new THREE.Mesh(mergeGeometries(culms)!, bamboo)));
+  rig.scene.add(shadowed(new THREE.Mesh(logGeometry(), createLogMaterial(noise))));
   // (Not split into cells as the other plants are: it needs bounds of its own, with room to sway.)
   const crown = createPlantMesh(crowns.arrays(), wind, { stiffness: CROWN_STIFFNESS, carrier: CULM_STIFFNESS, swayRoom: 1 });
   crown.name = 'frame-crowns';
@@ -545,9 +575,9 @@ export function createStructure({ rig, detail }: BuildContext): Part {
     }
   }
   rig.scene.add(shadowed(new THREE.Mesh(mergeGeometries(footings)!, createFootingMaterial(noise))));
-  const bore = new THREE.MeshStandardNodeMaterial({ color: 0x1c1610, roughness: 1, metalness: 0 });
+  const logEnd = createLogEndMaterial(noise);
   for (const side of [-1, 1]) {
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(BAR_RADIUS * (side < 0 ? 1.04 : 0.9) * 0.74, 20), bore);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(BAR_RADIUS * 0.985, 40), logEnd);
     disc.position.set(side * (CROSSBAR_HALF + BAR_OVERHANG + 0.0015), PIVOT_HEIGHT, 0);
     disc.rotation.y = (side * Math.PI) / 2;
     rig.scene.add(disc);

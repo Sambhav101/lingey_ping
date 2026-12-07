@@ -133,7 +133,8 @@ function ringRadii(band: Band): Float64Array {
   return radii;
 }
 
-export function buildBandGeometry(band: Band): THREE.BufferGeometry {
+export function buildBandGeometry(whole: Band, scale = 1): THREE.BufferGeometry {
+  const band: Band = scale === 1 ? whole : { ...whole, angular: Math.round(whole.angular * scale), radial: Math.round(whole.radial * scale) };
   const radii = ringRadii(band);
   const full = band.halfAngle >= Math.PI;
   const columns = full ? band.angular : band.angular + 1;
@@ -927,7 +928,10 @@ export function createLandMaterial({ relief: withRelief, snow: withSnow }: Pick<
   // (The snow bands carry no river.)
   const surface = landSurface(noise, !withRelief, withSnow ? null : air, hillMap);
 
-  const lowRelief = surface.height.mul(withRelief ? max(range.div(2600), 1) : 1);
+  // The far hills (beyond ~11 km, the ridges at the foot of the range) are plain and soft: no
+  // terraces, crowns or small relief, just a muted wooded tone with the large patches of the land.
+  const plain = smoothstep(7000, 11000, range).toVar();
+  const lowRelief = surface.height.mul(withRelief ? max(range.div(2600), 1) : 1).mul(plain.mul(0.75).oneMinus());
   // The high faces: flutes and ribs drawn down the fall line (one evaluation, shared below).
   const faces: Faces | undefined = withSnow ? highFaces(noise) : undefined;
   let bumped: N = bumpNormal(faces ? lowRelief.mul(faces.low).add(faces.height) : lowRelief);
@@ -948,6 +952,7 @@ export function createLandMaterial({ relief: withRelief, snow: withSnow }: Pick<
     const scrub = mix(color(0x6f6a48), color(0x86785a), patch);
     const treeline = float(1750).add(patch.mul(500));
     let base: N = mix(surface.color, scrub, smoothstep(treeline.sub(200), treeline.add(200), y));
+    base = mix(base, mix(color(0x4a5c42), color(0x66644a), patch), plain.mul(0.85));
     if (!faces) {
       // High rock: dark gneiss in bands, paler where weathered.
       const rock = mix(mix(color(0x5e5852), color(0x3c3836), fine), color(0x7a7066), texture(noise, vec2(p.x.add(p.z).div(700), y.div(45))).b.mul(0.45));

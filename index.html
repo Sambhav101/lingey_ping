@@ -7,6 +7,7 @@
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d10; }
       canvas { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: pointer; }
+      body { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
       #overlay { position: fixed; inset: 0; pointer-events: none; color: #fff;
         font-family: ui-serif, Georgia, 'Noto Serif Devanagari', serif; text-shadow: 0 1px 8px rgb(0 0 0 / 55%); }
       #loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1.1rem;
@@ -26,6 +27,11 @@
       #hint h1 { margin: 0 0 .35rem; font-size: 2.6rem; font-weight: 400; }
       #hint p { margin: 0; font-size: 1.25rem; letter-spacing: .04em; }
       #hint small { font-size: 1rem; opacity: .7; }
+      .touch-only { display: none; }
+      body.touch .touch-only { display: block; }
+      body.touch .desktop-only { display: none; }
+      body.touch #hint h1, body.touch #loading h2 { font-size: 2rem; }
+      body.touch #hint p { font-size: 1.05rem; }
       #stats { position: absolute; top: 12px; left: 12px; margin: 0; padding: 8px 10px; white-space: pre;
         font: 12px/1.5 ui-monospace, Menlo, monospace; background: rgb(0 0 0 / 50%); border-radius: 6px; }
     </style>
@@ -35,9 +41,12 @@
     <div id="overlay">
       <div id="hint">
         <h1>लिङ्गे पिङ</h1>
-        <p>Hold Space to swing higher</p>
-        <p>Move the mouse or drag to look around</p>
-        <p><small>V changes the view (prototype) · Esc frees the mouse</small></p>
+        <p class="desktop-only">Hold Space to swing higher</p>
+        <p class="desktop-only">Move the mouse or drag to look around</p>
+        <p class="desktop-only"><small>V changes the view · M mutes · Esc frees the mouse</small></p>
+        <p class="touch-only">Hold the screen to swing higher</p>
+        <p class="touch-only">Swipe to look around</p>
+        <p class="touch-only"><small>Double-tap to change the view</small></p>
       </div>
       <pre id="stats" hidden></pre>
       <div id="loading" role="status" aria-live="polite">
@@ -47,6 +56,7 @@
         <p id="status">Tying the swing…</p>
       </div>
     </div>
+    <noscript><p style="position:fixed;inset:0;margin:0;display:grid;place-content:center;padding:16px;color:#fff;font:1rem/1.5 ui-serif,Georgia,serif;text-align:center">This page needs JavaScript, and a browser with WebGPU or WebGL 2 (a recent Chrome, Edge, Safari or Firefox).</p></noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

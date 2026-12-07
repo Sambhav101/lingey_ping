@@ -30,25 +30,34 @@ const grade = Fn(([encoded]: [N]) => {
   return vec4(c, 1);
 });
 
-export function createPipeline({ renderer, rig, camera }: BuildContext): Pipeline {
+export function createPipeline({ renderer, rig, camera, detail }: BuildContext): Pipeline {
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = EXPOSURE;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scenePass = pass(rig.scene, camera);
-  scenePass.setMRT(mrt({ output, velocity }));
-  const color = scenePass.getTextureNode('output');
-  const antialiased = traa(color, scenePass.getTextureNode('depth'), scenePass.getTextureNode('velocity'), camera);
-  // Restrained: only things far brighter than sunlit snow (the sun disc, glints) bloom.
-  const glow = bloom(antialiased, 0.12, 0.35, 2.2);
-  // (A quarter of the picture's size, not half: it is faint and wide, and costs a quarter as much.)
-  glow.setResolutionScale(0.25);
+  // A phone (reduced detail) draws the scene once and grades it: no motion-vector target, temporal
+  // anti-aliasing or bloom, which cost it more than all the rest of the frame's passes.
+  const lean = detail < 1;
+  let picture: N;
+  if (lean) {
+    picture = scenePass.getTextureNode('output');
+  } else {
+    scenePass.setMRT(mrt({ output, velocity }));
+    const color = scenePass.getTextureNode('output');
+    const antialiased = traa(color, scenePass.getTextureNode('depth'), scenePass.getTextureNode('velocity'), camera);
+    // Restrained: only things far brighter than sunlit snow (the sun disc, glints) bloom.
+    const glow = bloom(antialiased, 0.12, 0.35, 2.2);
+    // (A quarter of the picture's size, not half: it is faint and wide, and costs a quarter as much.)
+    glow.setResolutionScale(0.25);
+    picture = antialiased.add(glow);
+  }
 
   const pipeline = new THREE.RenderPipeline(renderer);
   // Tone mapping and the colour space are applied here by hand, so the grade can follow them.
   pipeline.outputColorTransform = false;
-  pipeline.outputNode = grade(renderOutput(antialiased.add(glow), THREE.AgXToneMapping, THREE.SRGBColorSpace));
+  pipeline.outputNode = grade(renderOutput(picture, THREE.AgXToneMapping, THREE.SRGBColorSpace));
   return {
     render: () => pipeline.render(),
   };

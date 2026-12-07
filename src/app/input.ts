@@ -1,7 +1,7 @@
 /**
- * Two things you can do: hold Space to swing higher, and look around (mouse movement once captured,
- * otherwise dragging; arrow keys too). Only Space swings; dragging never
- * makes the swing go higher.
+ * Two things you can do: swing higher (hold Space; on a touch screen, hold a finger on it) and look
+ * around (mouse movement once captured, otherwise dragging or swiping; arrow keys too). A double tap
+ * changes the view. A mouse drag never makes the swing go higher.
  */
 import type { Look } from './cameraPose';
 
@@ -16,18 +16,27 @@ export interface Input {
 export interface InputHandlers {
   /** First key press, click or touch; browsers only allow sound to start from one. */
   onGesture(): void;
-  /** Prototype only: V swaps the view so the views can be compared. */
+  /** V, or a double tap, swaps the view. */
   onToggleView(): void;
   onToggleStats(): void;
+  /** M mutes and unmutes the sound. */
+  onToggleMute(): void;
 }
 
 const MOUSE_SPEED = 0.0023; // radians per pixel
 const DRAG_SPEED = 0.0042;
 const KEY_SPEED = 1.6; // radians per second
+/** Two taps this close in time (ms) and place (px) make a double tap; a tap moves less than TAP_SLOP and lasts under TAP_MS. */
+const DOUBLE_TAP_MS = 320;
+const TAP_SLOP = 12;
+const TAP_MS = 250;
 
 export function createInput(surface: HTMLElement, handlers: InputHandlers): Input {
   let key = false;
   const pointers = new Map<number, { x: number; y: number }>();
+  /** Fingers on the screen (where and when each went down), and the last tap, for the double tap. */
+  const down = new Map<number, { x: number; y: number; at: number }>();
+  let lastTap: { x: number; y: number; at: number } | null = null;
   const arrows = new Set<string>();
   const look: Look = { yaw: 0, pitch: 0 };
 
@@ -57,6 +66,8 @@ export function createInput(surface: HTMLElement, handlers: InputHandlers): Inpu
       handlers.onToggleView();
     } else if (event.code === 'KeyH' && !event.repeat) {
       handlers.onToggleStats();
+    } else if (event.code === 'KeyM' && !event.repeat) {
+      handlers.onToggleMute();
     }
   });
   window.addEventListener('keyup', (event) => {
@@ -69,6 +80,9 @@ export function createInput(surface: HTMLElement, handlers: InputHandlers): Inpu
     handlers.onGesture();
     if (event.button !== 0) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (event.pointerType === 'touch') {
+      down.set(event.pointerId, { x: event.clientX, y: event.clientY, at: event.timeStamp });
+    }
     // A mouse click captures the pointer so that moving it turns the head. Escape lets go.
     if (event.pointerType === 'mouse' && !locked()) {
       void Promise.resolve(surface.requestPointerLock?.()).catch(() => {
@@ -90,21 +104,36 @@ export function createInput(surface: HTMLElement, handlers: InputHandlers): Inpu
   });
   const lift = (event: PointerEvent): void => {
     pointers.delete(event.pointerId);
+    down.delete(event.pointerId);
   };
   window.addEventListener('pointerup', (event) => {
     handlers.onGesture();
+    const start = down.get(event.pointerId);
+    if (start && event.pointerType === 'touch') {
+      const tap = event.timeStamp - start.at < TAP_MS && Math.hypot(event.clientX - start.x, event.clientY - start.y) < TAP_SLOP;
+      if (!tap) lastTap = null;
+      else if (lastTap && event.timeStamp - lastTap.at < DOUBLE_TAP_MS && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < TAP_SLOP * 4) {
+        lastTap = null;
+        handlers.onToggleView();
+      } else lastTap = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+    }
     lift(event);
   });
-  window.addEventListener('pointercancel', lift);
+  window.addEventListener('pointercancel', (event) => {
+    lastTap = null;
+    lift(event);
+  });
   window.addEventListener('blur', () => {
     releaseKeys();
     pointers.clear();
+    down.clear();
+    lastTap = null;
   });
   surface.addEventListener('contextmenu', (event) => event.preventDefault());
 
   return {
     get pumping() {
-      return key;
+      return key || down.size > 0;
     },
     look,
     update(dt) {

@@ -161,6 +161,9 @@ function leafColour(random: Random, depth: number): RGB {
   return [base[0] * light, base[1] * light, base[2] * light];
 }
 
+/** How far down from its tip a pole still carries branches and leaves, m. */
+const TOP = 0.9;
+
 /** A twig with its fan of blades: alternate sides along it, one at its end. */
 function twig(builder: PlantBuilder, from: THREE.Vector3, dir: THREE.Vector3, length: number, size: number, depth: number, random: Random, sway: PoleSway, lift0: number, phase: number, count: CrownCount): void {
   const points: THREE.Vector3[] = [];
@@ -173,7 +176,7 @@ function twig(builder: PlantBuilder, from: THREE.Vector3, dir: THREE.Vector3, le
   const lateral = new THREE.Vector3().crossVectors(dir, UP);
   if (lateral.lengthSq() < 1e-4) lateral.copy(X);
   lateral.normalize();
-  const blades = 5 + Math.floor(random() * 4);
+  const blades = 4 + Math.floor(random() * 3);
   const d = new THREE.Vector3();
   const at = new THREE.Vector3();
   const tip = new THREE.Vector3();
@@ -259,8 +262,9 @@ function branch(builder: PlantBuilder, line: THREE.Vector3[], radius: number, si
 export function growCrown(builder: PlantBuilder, culm: Culm, seed: number, sway: PoleSway): CrownCount {
   const random = createRandom(seed);
   const count: CrownCount = { branches: 0, twigs: 0, leaves: 0 };
-  const free = culm.length - culm.crossingAt;
-  const stations = culm.nodes.filter((s) => s > culm.crossingAt + CLEAR && s < culm.length - 0.15);
+  // Leaves only at the very top: the last TOP metres of the pole carry branches, the rest is bare.
+  const first = Math.max(culm.crossingAt + CLEAR, culm.length - TOP);
+  const stations = culm.nodes.filter((s) => s > first && s < culm.length - 0.15);
   stations.push(culm.length - 0.03);
   const from = new THREE.Vector3();
   const along = new THREE.Vector3();
@@ -269,13 +273,13 @@ export function growCrown(builder: PlantBuilder, culm: Culm, seed: number, sway:
   stations.forEach((s, k) => {
     culm.pointAt(s, from);
     along.subVectors(culm.pointAt(Math.min(s + 0.05, culm.length), a), culm.pointAt(s - 0.05, b)).normalize();
-    const up = (s - culm.crossingAt) / free;
+    const up = (s - first) / Math.max(culm.length - first, 1e-6);
     const atTip = k === stations.length - 1;
     builder.carrier = [freeLift(culm, s), sway.phase];
     // Alternate nodes face opposite ways; the long branch first, shorter ones either side of it.
     const facing = seed + k * Math.PI + (random() - 0.5) * 1.3;
-    // (One branch less at each node than before: the tops were too full.)
-    const many = atTip ? 3 : 3 + (random() < 0.5 ? 1 : 0);
+    // (Two branches at a node, sometimes three: the tops were too full, twice over.)
+    const many = atTip ? 2 : 2 + (random() < 0.5 ? 1 : 0);
     // Blades are largest low on the top and smaller toward the tip.
     const size = 1.12 - 0.3 * up;
     for (let n = 0; n < many; n++) {

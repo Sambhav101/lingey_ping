@@ -5,6 +5,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, cameraPosition, positionWorld } from 'three/tsl';
 import { job, toGeometry } from '../app/jobs';
+import { geometryScale } from '../app/quality';
 import type { Celled, GeometryData } from '../app/jobRunner';
 import { cellMeshes } from '../render/cells';
 import { createNear } from './near';
@@ -46,30 +47,31 @@ function createSkyDome(noise: THREE.Texture, air: Air): THREE.Mesh {
  * table of timings), whatever order they are asked for in here; this order only breaks ties of
  * equal cost. Jobs are memoised, so calling it again (createWorld does) is free.
  */
-export function prefetchWorld(): Promise<Celled<GeometryData>>[] {
-  const band = (i: number): void => void job('band', i);
+export function prefetchWorld(detail = 1): Promise<Celled<GeometryData>>[] {
+  const scale = geometryScale(detail);
+  const band = (index: number): void => void job('band', { index, scale });
   band(2);
   // (The hills' houses, tracks and trees.)
   void job('hills', null);
   band(0);
-  void job('ground', null);
+  void job('ground', { scale });
   // (The village: its houses and masonry, the ground's map, where every shrub and tree stands.)
   void job('village', null);
-  void job('grass', null);
+  void job('grass', { scale });
   band(1);
-  void job('trees', null);
+  void job('trees', { scale });
   band(3);
-  return BANDS.map((_, i) => job('band', i));
+  return BANDS.map((_, index) => job('band', { index, scale }));
 }
 
-export async function createWorld({ renderer, rig }: BuildContext): Promise<Part> {
-  const bandJobs = prefetchWorld();
+export async function createWorld({ renderer, rig, detail }: BuildContext): Promise<Part> {
+  const bandJobs = prefetchWorld(detail);
   const { scene } = rig;
   const noise = createNoiseTexture();
   // The wind aloft: the sky's cloud and the mist on the hills drift with it.
   const air = createAir();
   scene.add(createSkyDome(noise, air));
-  createSun(scene);
+  createSun(scene, detail);
   createSkyLight(renderer, scene);
   scene.fogNode = createFogNode();
   scene.add(createMist(noise, air));
@@ -90,7 +92,7 @@ export async function createWorld({ renderer, rig }: BuildContext): Promise<Part
     // Culled in cells: the bands wrap far round the swing, and most of each is out of view.
     scene.add(cellMeshes(mesh, bands[i]!.cells));
   }
-  const near = await createNear(scene, noise);
+  const near = await createNear(scene, noise, detail);
   return {
     update(frame) {
       air.update(frame.time);

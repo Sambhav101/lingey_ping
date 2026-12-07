@@ -131,7 +131,7 @@ function leafSprayTexture(): THREE.DataTexture {
  * shades as one rounded mass. `tall` draws the crown up without stretching its leaves.
  * colour attribute: x = shade (negative on the trunk), y = 1 where solid (the trunk), z = per-spray tone.
  */
-function crownGeometry(seed: number, cards: number, cardSize: number, withTrunk: boolean, tall: number): THREE.BufferGeometry {
+function crownGeometry(seed: number, cards: number, cardSize: number, withTrunk: boolean, tall: number, inner = false): THREE.BufferGeometry {
   const random = createRandom(seed);
   const lobes: [number, number, number, number][] = [];
   for (let i = 0; i < 7; i++) {
@@ -184,7 +184,9 @@ function crownGeometry(seed: number, cards: number, cardSize: number, withTrunk:
     do v.set(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1);
     while (v.lengthSq() > 1 || v.lengthSq() < 0.05 || v.y / v.length() < -0.45);
     v.normalize();
-    const depth = 0.55 + 0.55 * Math.sqrt(random());
+    // (`inner`: a hand-built tree's own leaves make its outline, so its sprays stay inside, as the dark fill
+    // between them. At the outside they stood out as pale, cooler-toned patches, some past the real canopy.)
+    const depth = inner ? 0.3 + 0.32 * Math.sqrt(random()) : 0.55 + 0.55 * Math.sqrt(random());
     place(v.x, v.y, v.z, depth, p0);
     // Sprays face every way (a spray seen edge-on is a thin stroke: the outline would be all strokes
     // if they all faced outward).
@@ -360,7 +362,7 @@ function createCrowns(data: Float32Array): THREE.InstancedMesh[] {
     const shape = k >> 1;
     let geometry = geometries.get(k);
     if (!geometry) {
-      geometry = shape === 3 ? bambooGeometry(900 + k) : crownGeometry(700 + k * 13, CARDS[shape]!, CARD_SIZE[shape]!, shape !== 2, TALL[shape]!);
+      geometry = shape === 3 ? bambooGeometry(900 + k) : crownGeometry(700 + k * 13, CARDS[shape]!, CARD_SIZE[shape]!, shape !== 2, TALL[shape]!, shape === 2);
       geometries.set(k, geometry);
     }
     const mesh = new THREE.InstancedMesh(geometry, material, mine.length);

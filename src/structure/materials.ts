@@ -86,6 +86,42 @@ export function createBambooMaterial(noise: THREE.Texture, wind: WindState): THR
 }
 
 /**
+ * The crossbar: a rough-barked log of seasoned hardwood, brown, furrowed along its length, silvered a
+ * little by weather. uv: x around, y metres along.
+ */
+export function createLogMaterial(noise: THREE.Texture): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
+  const t: N = uv();
+  // Furrows run the length of the log and wander round it; plates between them.
+  const wander: N = texture(noise, vec2(t.x.mul(2), t.y.mul(0.35))).g.sub(0.5);
+  const ridge: N = texture(noise, vec2(t.x.mul(11).add(wander.mul(1.6)), t.y.mul(0.1))).r;
+  const fine: N = texture(noise, vec2(t.x.mul(30), t.y.mul(0.5))).b;
+  const weather: N = smoothstep(0.55, 0.9, texture(noise, vec2(t.x.mul(3).add(0.4), t.y.mul(0.25))).a);
+  const furrow: N = smoothstep(0.55, 0.25, ridge);
+  let c: N = mix(color(0x6a4e36), color(0x8c6a48), ridge);
+  c = mix(c, color(0x2a1d14), furrow.mul(0.7));
+  c = mix(c, color(0x8a7d6c), weather.mul(0.3));
+  m.colorNode = c.mul(float(0.85).add(fine.mul(0.3)));
+  m.roughnessNode = float(0.92);
+  m.normalNode = bumpNormal(ridge.mul(0.006).add(fine.mul(0.0012)));
+  return m;
+}
+
+/** The sawn end of the log: pale heartwood in growth rings, a dark rim of bark. uv: the cap disc's (0..1). */
+export function createLogEndMaterial(noise: THREE.Texture): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ metalness: 0, side: THREE.DoubleSide });
+  const d: N = uv().sub(0.5).mul(2);
+  const r: N = d.length();
+  const jitter: N = texture(noise, d.mul(0.7).add(0.5)).g.sub(0.5);
+  const ring: N = r.mul(34).add(jitter.mul(3.2)).sin().mul(0.5).add(0.5);
+  let c: N = mix(color(0xa2764a), color(0x835a36), ring);
+  c = mix(c, color(0x3a2a1c), smoothstep(0.9, 0.97, r));
+  m.colorNode = c;
+  m.roughnessNode = float(0.9);
+  return m;
+}
+
+/**
  * Twisted grass rope strands. uv: x around the strand, y metres along it; aRope = how much this
  * surface faces out of the rope (1) or into the crevice between strands (-1).
  */

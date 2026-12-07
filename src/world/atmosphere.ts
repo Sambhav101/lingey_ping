@@ -19,9 +19,11 @@ const AIR = 5.0e-5;
 /** Scale height of the air's haze, m. */
 const AIR_HEIGHT = 1100;
 /** Extra extinction in the haze lying between the ridge layers, per metre. */
-const VALLEY = 0.85e-4;
+const VALLEY = 1.3e-4;
 /** Extra extinction in the far band below the snowline, per metre. */
 const BAND = 1.6e-4;
+/** How much of the far ridges' and the snow range's feet the haze pooled there hides, at most. */
+const FOOT = 0.6;
 /** Blue afternoon haze pooled in the valley under the swing, per metre. */
 const DEEP = 0.5e-4;
 const STEPS = 3;
@@ -51,7 +53,12 @@ export const fogFactor = Fn(() => {
     const t = float(i).add(0.5).div(STEPS);
     tau.addAssign(density(cameraPosition.add(ray.mul(t))));
   });
-  return exp(tau.mul(length).div(STEPS).negate()).oneMinus();
+  const along = exp(tau.mul(length).div(STEPS).negate()).oneMinus();
+  // The haze pooled at the feet of the far ridges and of the snow range: thick low down, thinning
+  // out by the snowline, so that their feet go plain and soft in it. (Worked out at the surface
+  // itself, not along the ray, which three steps would sample only at its far end.)
+  const foot = smoothstep(11000, 14000, vec2(positionWorld.x, positionWorld.z).length()).mul(smoothstep(2300, 500, positionWorld.y)).mul(FOOT);
+  return along.oneMinus().mul(foot.oneMinus()).oneMinus();
 });
 
 type RGB = readonly [number, number, number];
@@ -157,7 +164,7 @@ export function createMist(noise: THREE.Texture, air: Air): THREE.Group {
     // Soft all round, as mist is: its base a little, its top in billows and wisps over most of its
     // depth (thin patches less torn: scraps of them read as claws).
     const top = wisp.b.sub(0.5).mul(0.5).add(wisp.a.sub(0.5).mul(0.12)).mul(smoothstep(0.25, 0.75, full));
-    const body = smoothstep(-0.2, 0.25, v).mul(smoothstep(1.1, 0.25, v.add(top)));
+    const body = smoothstep(-0.5, 0.3, v).mul(smoothstep(1.1, 0.25, v.add(top)));
     const where = smoothstep(shell.wide, shell.narrow, u.y.negate());
     // (Thinner and thicker within a patch, so the hill shows through it in places: of an even
     // density the patches read as flat white cut-outs laid over the range.)

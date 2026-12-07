@@ -860,7 +860,8 @@ function clothWind(m: THREE.NodeMaterial, u: RiderUniforms, relief: N, legs: boo
   const [b1, b2] = BILLOW_WAVES;
   // (clothMotion.ts sleeveness.)
   const sleeve: N = legs ? float(0) : smoothstep(SLEEVE.out[0], SLEEVE.out[1], abs(pg.x)).mul(smoothstep(SLEEVE.up[0], SLEEVE.up[1], pg.y));
-  const billow: N = mix(float(1), float(SLEEVE.fill), sleeve);
+  // (Legs have no sleeve: a mix() of three literals is emitted as WGSL abstract floats, which Firefox rejects, so they get the plain 1.)
+  const billow: N = legs ? float(1) : mix(float(1), float(SLEEVE.fill), sleeve);
   // (Cloth over the body rises off it more than it sinks into it, least on the windward side,
   // where the air holds it against the body: the troughs are shallow.)
   const ripple = (air: Air, wp: N, lee: N): N => {
@@ -903,7 +904,7 @@ function clothWind(m: THREE.NodeMaterial, u: RiderUniforms, relief: N, legs: boo
   };
   /** The folds' height, m: on the body's loose cloth (the hems have their own waves), flattened on the windward side. */
   const foldAmpOf = (air: Air, lee: N): N =>
-    body.mul(float(1).sub(hemness)).mul(air.wind.w).mul(puffOf(air).mul(FOLD_GAIN.height[1]).add(FOLD_GAIN.height[0])).mul(mix(float(FOLD_GAIN.windward), float(1), lee)).mul(mix(float(1), float(SLEEVE.fold), sleeve));
+    body.mul(float(1).sub(hemness)).mul(air.wind.w).mul(puffOf(air).mul(FOLD_GAIN.height[1]).add(FOLD_GAIN.height[0])).mul(mix(float(FOLD_GAIN.windward), float(1), lee)).mul(legs ? float(1) : mix(float(1), float(SLEEVE.fold), sleeve));
   const away: N = offBody(u);
   /** (steady part off the body, ripple amplitude, lee), the folds' height now and the slide along the body, m. Vertex stage. */
   const gains = (air: Air): { g: N; fold: N; slide: N } => {

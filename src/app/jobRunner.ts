@@ -15,8 +15,9 @@ import { buildHand } from '../rider/hand';
 import { BONE, bindFrames } from '../rider/skeleton';
 import { type Hills, buildHills } from '../world/hills';
 import { BANDS, buildBandGeometry } from '../world/land';
-import { buildGroundGeometry } from '../world/near/ground';
-import { type BladeField, buildGrassField } from '../world/near/grassField';
+import { areaScale } from './quality';
+import { buildGroundGeometry, groundColumns } from '../world/near/ground';
+import { type BladeField, GRASS_DEFAULTS, buildGrassField } from '../world/near/grassField';
 import type { PlantArrays } from '../world/near/plants';
 import { buildTreeArrays } from '../world/near/trees';
 import { buildVillage } from '../world/near/villageBuild';
@@ -41,11 +42,12 @@ export const CELLS = {
 export type RiderPartName = 'hands' | 'head' | 'top' | 'trousers' | 'feet' | 'cap';
 
 export interface Jobs {
-  band: { arg: number; result: Celled<GeometryData> };
+  /** `scale` thins the mesh's rows and columns (see `geometryScale`). */
+  band: { arg: { index: number; scale: number }; result: Celled<GeometryData> };
   hills: { arg: null; result: Hills };
-  ground: { arg: null; result: Celled<GeometryData> };
-  grass: { arg: null; result: Celled<BladeField> };
-  trees: { arg: null; result: Celled<PlantArrays> };
+  ground: { arg: { scale: number }; result: Celled<GeometryData> };
+  grass: { arg: { scale: number }; result: Celled<BladeField> };
+  trees: { arg: { scale: number }; result: Celled<PlantArrays> };
   /** The near village: houses and masonry as meshes, the ground's map (near/cover.ts), every crown and rock (CROWN_STRIDE, ROCK_STRIDE floats each), the village's houses beyond the near ground (HOUSE_STRIDE each). */
   village: { arg: null; result: { houses: Celled<GeometryData>; masonry: Celled<GeometryData>; map: Uint8Array; crowns: Float32Array; rocks: Float32Array; far: Float32Array } };
   part: { arg: { name: RiderPartName; h: number; mirror: boolean; smoothing: number }; result: PartMesh };
@@ -92,11 +94,11 @@ function riderShape(name: RiderPartName) {
 
 export function runJob<K extends JobName>(name: K, arg: Jobs[K]['arg']): Jobs[K]['result'] {
   const run = {
-    band: (i: number) => celledGeometry(buildBandGeometry(BANDS[i]!), CELLS.band(i)),
+    band: (a: Jobs['band']['arg']) => celledGeometry(buildBandGeometry(BANDS[a.index]!, a.scale), CELLS.band(a.index)),
     hills: () => buildHills(),
-    ground: () => celledGeometry(buildGroundGeometry(), CELLS.ground),
-    grass: () => celledPlant(buildGrassField(), CELLS.grass),
-    trees: () => celledPlant(buildTreeArrays(), CELLS.trees),
+    ground: (a: Jobs['ground']['arg']) => celledGeometry(buildGroundGeometry(groundColumns(a.scale)), CELLS.ground),
+    grass: (a: Jobs['grass']['arg']) => celledPlant(buildGrassField({ density: GRASS_DEFAULTS.density * areaScale(a.scale) }), CELLS.grass),
+    trees: (a: Jobs['trees']['arg']) => celledPlant(buildTreeArrays(a.scale), CELLS.trees),
     village: () => {
       const built = buildVillage();
       return { houses: celledGeometry(built.houses, CELLS.village), masonry: celledGeometry(built.masonry, CELLS.village), map: built.map, crowns: built.crowns, rocks: built.rocks, far: built.far };

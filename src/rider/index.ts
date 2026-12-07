@@ -1,7 +1,7 @@
 /**
  * The seated rider: one seamless signed-distance body (surface nets) per material, skinned to
  * bones solved from src/sim/pose.ts every frame. Hands are modelled closed on the rope with the
- * rope carved out, so they hold it with contact. The
+ * rope carved out, so they hold it with contact (tests/rider.test.ts checks it numerically). The
  * bare feet stand in chappals and wear an anklet (foot.ts), one rigid mesh for both feet.
  *
  * In the eyes view the camera sits inside the head; the head is a closed mesh drawn front faces
