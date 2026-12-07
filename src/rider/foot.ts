@@ -19,7 +19,7 @@ import { at, axes, cone, ell } from './body';
 import { displaceAlongNormals } from './build';
 import { boneSpace } from './hand';
 import { box, createEvaluator, ellipsoid, type MeshData, type Prim, type Shape } from './sdf';
-import { TOE_BUILD, digit, type Nail, type SkinJoint, type SkinModel, type V3 } from './skin';
+import { BIG_TOE_BUILD, TOE_BUILD, digit, type Nail, type SkinJoint, type SkinModel, type V3 } from './skin';
 import { BONE, type BoneFrame } from './skeleton';
 
 /** Foot-frame height of the sole of the foot and the top of the footbed, m. */
@@ -27,9 +27,9 @@ export const SOLE_Z = -0.073;
 /**
  * Strap: half width over the foot, at the toe post and where it enters the sole, thickness, how far
  * it beds into the skin (m); `slack` = how much of a taut strap's bridge over a dip it keeps, for
- * dips up to `dip` deep (m).
+ * dips up to `dip` deep (m), `lift` = how far it stands off the toes where it meets the post (m).
  */
-export const STRAP = { halfWidth: 0.0062, halfWidthPost: 0.0042, plug: 0.0024, thickness: 0.0026, bed: 0.0005, slack: 0.4, dip: 0.0045 } as const;
+export const STRAP = { halfWidth: 0.0062, halfWidthPost: 0.0031, plug: 0.0024, thickness: 0.0026, bed: 0.0005, slack: 0.4, dip: 0.0045, lift: 0.0017 } as const;
 /** Chain radius of the anklet, m. */
 export const CHAIN_RADIUS = 0.0009;
 /** Sole thickness under the toes and under the heel, m. */
@@ -50,11 +50,11 @@ const NAIL_AT = 0.72;
 // tip, the lesser toes narrower one after another and leaning in toward the big toe at their tips;
 // the nails are broad (about two thirds of the toe's width) and reach far toward the tip.
 const TOES: Toe[] = [
-  { pts: [[-0.0305, 0.118, -0.0605], [-0.0302, 0.149, -0.0624], [-0.0294, 0.1715, -0.064]], radii: [0.0098, 0.0093, 0.0078], wide: [0.0022, 0.0025, 0.0019], nail: [0.008, 0.0074] },
-  { pts: [[-0.0096, 0.124, -0.0626], [-0.0094, 0.1423, -0.0622], [-0.0093, 0.1538, -0.0655], [-0.0094, 0.1647, -0.0681]], radii: [0.0066, 0.0061, 0.0053, 0.0045], wide: [0.001, 0.0011, 0.0009, 0.0007], nail: [0.0045, 0.0039] },
-  { pts: [[0.006, 0.121, -0.0628], [0.0064, 0.1375, -0.061], [0.0066, 0.1478, -0.0658], [0.0066, 0.1561, -0.0682]], radii: [0.0062, 0.0058, 0.005, 0.0043], wide: [0.001, 0.001, 0.0009, 0.0007], nail: [0.0041, 0.0036] },
-  { pts: [[0.0202, 0.1145, -0.064], [0.0208, 0.1289, -0.0626], [0.0208, 0.1378, -0.0666], [0.0206, 0.1456, -0.0686]], radii: [0.0058, 0.0054, 0.0047, 0.004], wide: [0.0009, 0.0009, 0.0008, 0.0006], nail: [0.0036, 0.0032] },
-  { pts: [[0.033, 0.1045, -0.0652], [0.0338, 0.1171, -0.064], [0.0336, 0.1248, -0.067], [0.0331, 0.1312, -0.0688]], radii: [0.0054, 0.0049, 0.0043, 0.0037], wide: [0.0008, 0.0008, 0.0007, 0.0005], nail: [0.0031, 0.0027] },
+  { pts: [[-0.0305, 0.118, -0.0605], [-0.0302, 0.149, -0.0624], [-0.0294, 0.1715, -0.064]], radii: [0.0098, 0.0092, 0.0072], wide: [0.0022, 0.0025, 0.0019], nail: [0.0078, 0.0068] },
+  { pts: [[-0.0096, 0.124, -0.0626], [-0.0094, 0.1423, -0.0622], [-0.0093, 0.1538, -0.0655], [-0.0094, 0.1647, -0.0681]], radii: [0.0076, 0.007, 0.0061, 0.0052], wide: [0.001, 0.0011, 0.0009, 0.0007], nail: [0.0052, 0.0045] },
+  { pts: [[0.006, 0.121, -0.0628], [0.0064, 0.1375, -0.061], [0.0066, 0.1478, -0.0658], [0.0066, 0.1561, -0.0682]], radii: [0.0071, 0.0067, 0.0057, 0.0049], wide: [0.001, 0.001, 0.0009, 0.0007], nail: [0.0047, 0.0041] },
+  { pts: [[0.0202, 0.1145, -0.064], [0.0208, 0.1289, -0.0626], [0.0208, 0.1378, -0.0666], [0.0206, 0.1456, -0.0686]], radii: [0.0067, 0.0062, 0.0054, 0.0046], wide: [0.0009, 0.0009, 0.0008, 0.0006], nail: [0.0041, 0.0037] },
+  { pts: [[0.033, 0.1045, -0.0652], [0.0338, 0.1171, -0.064], [0.0336, 0.1248, -0.067], [0.0331, 0.1312, -0.0688]], radii: [0.0062, 0.0056, 0.0049, 0.0043], wide: [0.0008, 0.0008, 0.0007, 0.0005], nail: [0.0036, 0.0031] },
 ];
 const UP = (): V3 => [0, 0, 1];
 /** Where each toe leaves the foot (x, y in the foot frame), big toe first: its cord on the instep runs here. */
@@ -92,14 +92,15 @@ export function buildFoot(fr: BoneFrame[]): SkinModel {
     ell(D, [0.001, -0.0245, -0.047], [0.0246, 0.0308, 0.0266], { ...f, k: 0.008 }),
     ell(D, [0.001, -0.018, -0.063], [0.0272, 0.0315, 0.012], { ...f, k: 0.009 }),
     cone(D, [-0.004, 0.012, -0.02], D, [-0.012, 0.096, -0.0495], 0.0275, 0.0195, f),
-    ell(D, [0.0135, 0.058, -0.056], [0.0255, 0.068, 0.0165], f),
+    ell(D, [0.0118, 0.058, -0.056], [0.0235, 0.068, 0.0165], f),
     ell(D, [-0.0125, 0.062, -0.046], [0.0175, 0.062, 0.017], f),
     // The tendon to the big toe, standing on the instep (tibialis anterior and the long extensor).
     cone(D, [-0.006, 0.018, -0.008], D, [-0.027, 0.104, -0.0505], 0.0026, 0.002, { ...f, k: 0.004 }),
     // The ball of the foot, higher at the big toe's joint than at the little toe's.
-    ell(D, [0.001, 0.099, -0.0605], [0.04, 0.041, 0.013], f),
-    ell(D, [-0.029, 0.105, -0.0585], [0.0125, 0.031, 0.0145], { ...f, k: 0.012 }),
-    ell(D, [0.032, 0.093, -0.0622], [0.011, 0.025, 0.0085], { ...f, k: 0.012 }),
+    ell(D, [-0.002, 0.099, -0.0605], [0.0335, 0.041, 0.013], f),
+    ell(D, [-0.0295, 0.108, -0.0585], [0.0105, 0.029, 0.0145], { ...f, k: 0.012 }),
+    // The little toe's side: a straight taper from its knuckle back into the midfoot, no shoulder behind the toe.
+    cone(D, [0.0295, 0.1, -0.0622], D, [0.0225, 0.05, -0.0575], 0.0085, 0.0125, { ...f, k: 0.012 }),
   ];
   const joints: SkinJoint[] = [];
   const nails: Nail[] = [];
@@ -116,7 +117,7 @@ export function buildFoot(fr: BoneFrame[]): SkinModel {
         group: i + 1,
         creases: toe.pts.slice(2).map((_, j) => (j === 0 ? 0.8 : 0.4)),
         nail: { at: NAIL_AT, hl: toe.nail[0], hw: toe.nail[1] },
-        build: TOE_BUILD,
+        build: big ? BIG_TOE_BUILD : TOE_BUILD,
       },
       space,
     );
@@ -376,10 +377,24 @@ export function buildFootwear(fr: BoneFrame[], foot: Shape): Footwear {
         return v - Math.min(v - skin[i]!, STRAP.dip) * (1 - STRAP.slack) * (1 - t * t * (3 - 2 * t));
       });
       // (Eased along the strap: a hull's corners would kink the band.)
-      const h = lie.map((v, i) => (i < 1 || i > stations - 1 ? v : (lie[i - 1]! + 2 * v + lie[i + 1]!) / 4));
+      const eased = lie.map((v, i) => (i < 1 || i > stations - 1 ? v : (lie[i - 1]! + 2 * v + lie[i + 1]!) / 4));
+      // (Lifted a little toward the post: where it rides over the toes' shoulders, their flanks must not break through its edges.)
+      const h = eased.map((v, i) => {
+        const t = Math.min(Math.max((s[i]! / length - 0.55) / 0.3, 0), 1);
+        return v + STRAP.lift * t * t * (3 - 2 * t);
+      });
       return { x, y, h };
     };
     const left = line(-1), mid = line(0), right = line(1);
+    // Toward the post the band lies flat across, on a smoothed profile: a height per edge kinked it where one edge rode a toe and the other a cleft.
+    const flat = s.map((_, i) => Math.max(left.h[i]!, mid.h[i]!, right.h[i]!));
+    let soft = flat;
+    for (let pass = 0; pass < 8; pass++) soft = soft.map((v, i) => (i < 1 || i > stations - 1 ? v : (soft[i - 1]! + 2 * v + soft[i + 1]!) / 4));
+    s.forEach((v, i) => {
+      const w = Math.min(Math.max((v / length - 0.45) / 0.25, 0), 1);
+      const target = Math.max(soft[i]!, flat[i]! - 0.0004);
+      for (const l of [left, mid, right]) l.h[i] = l.h[i]! + Math.min(target - l.h[i]!, 0.001) * w * w * (3 - 2 * w);
+    });
     const centreLine: V3[] = s.map((_, i) => [mid.x[i]!, mid.y[i]!, Math.max(mid.h[i]!, (left.h[i]! + right.h[i]!) / 2)]);
     postTop = Math.max(postTop, centreLine[stations]![2]);
     const rows: V3[][] = [];
@@ -421,10 +436,10 @@ export function buildFootwear(fr: BoneFrame[], foot: Shape): Footwear {
   }
   // The toe post up from the footbed, and a small boss where the straps meet over it.
   const post = (z: number, r: number): V3[] => ring(10, (angle) => [POST[0] + Math.cos(angle) * r, POST[1] + Math.sin(angle) * r, z]);
-  out.add([same(10, [POST[0], POST[1], SOLE_Z - 0.002]), post(SOLE_Z - 0.002, 0.0027), post(postTop, 0.0027), same(10, [POST[0], POST[1], postTop])], () => [ACC.strap, 0, 0, 0]);
+  out.add([same(10, [POST[0], POST[1], SOLE_Z - 0.002]), post(SOLE_Z - 0.002, 0.002), post(postTop, 0.002), same(10, [POST[0], POST[1], postTop])], () => [ACC.strap, 0, 0, 0]);
   const bossZ = postTop + STRAP.thickness - STRAP.bed;
-  const boss = [0, 0.5, 0.85, 1].map((v) => ring(12, (angle): V3 => [POST[0] + Math.cos(angle) * 0.0036 * Math.sqrt(1 - v * v), POST[1] - 0.0015 + Math.sin(angle) * 0.0036 * Math.sqrt(1 - v * v), bossZ - 0.0004 + v * 0.0016]));
-  out.add([same(12, [POST[0], POST[1] - 0.0015, bossZ - 0.0012]), ...boss], () => [ACC.strap, 0, 0, 1]);
+  const boss = [0, 0.5, 0.85, 1].map((v) => ring(12, (angle): V3 => [POST[0] + Math.cos(angle) * 0.0046 * Math.sqrt(1 - v * v), POST[1] + Math.sin(angle) * 0.0046 * Math.sqrt(1 - v * v), bossZ - 0.0004 + v * 0.0016]));
+  out.add([same(12, [POST[0], POST[1], bossZ - 0.0012]), ...boss], () => [ACC.strap, 0, 0, 1]);
 
   // --- Anklet: a snug chain round the ankle in a plane tilted a little down toward the front. ---
   const tilt = (6 * Math.PI) / 180;

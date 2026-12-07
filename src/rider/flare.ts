@@ -23,6 +23,8 @@ export interface Flare {
   /** How far the whole sheet has slid down by the hem, and how much further its underside hangs, m (the seat's down). */
   fall: number;
   sag: number;
+  /** How far inside its radius it starts, m: the sheet comes out of the cloth under it, with no free edge to stand off it and show as a lip. */
+  sink: number;
   /** The print's nominal radius (body.ts PRINT). */
   print: number;
   /** How deep its gathers are, as a share of the radius. */
@@ -35,14 +37,20 @@ export const FLARES = {
   // From below the elbow to short of her bent fist, clear above the bangles. Her forearms rise to the
   // ropes, so the loose cloth falls back from them. (Slim, and moving little: a wider bell read as
   // too big, and its hem lifting off the wrist as swaying too much.)
-  sleeve: { bone: BONE.forearm, from: 0.105, to: 0.182, r0: 0.036, r1: 0.0405, inner0: 0.0345, inner1: 0.0345, fall: 0.008, sag: 0.006, print: PRINT.arm, gather: 0.03, motion: 0.22 },
+  sleeve: { bone: BONE.forearm, from: 0.105, to: 0.182, r0: 0.036, r1: 0.0405, inner0: 0.0345, inner1: 0.0345, fall: 0.008, sag: 0.006, sink: 0, print: PRINT.arm, gather: 0.03, motion: 0.22 },
   // From below the calf's fullness down to where the ankle band was.
-  leg: { bone: BONE.shin, from: 0.235, to: SURUWAL_HEM - 0.002, r0: 0.0535, r1: 0.058, inner0: 0.052, inner1: 0.041, fall: 0, sag: 0.004, print: PRINT.shin, gather: 0.055, motion: 1 },
+  leg: { bone: BONE.shin, from: 0.235, to: SURUWAL_HEM - 0.002, r0: 0.0535, r1: 0.058, inner0: 0.052, inner1: 0.041, fall: 0, sag: 0.004, sink: 0.015, print: PRINT.shin, gather: 0.055, motion: 1 },
 } as const satisfies Record<string, Flare>;
 
 /** Rings along a flare and points round it. */
 const RINGS = 26;
 const AROUND = 64;
+/** The share of a flare's length over which one that starts `sink` inside its radius comes out to it. */
+export const SINK_LENGTH = 0.14;
+const smoothstep = (a: number, b: number, x: number): number => {
+  const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+  return t * t * (3 - 2 * t);
+};
 /** The last of the way down that is the hem's woven border. */
 export const BORDER_FROM = 0.86;
 
@@ -80,8 +88,9 @@ export function flareMesh(bind: readonly BoneFrame[], flare: Flare): FlareMesh {
       for (let i = 0; i < AROUND; i++) {
         const v = base + j * AROUND + i;
         const angle = (i / AROUND) * Math.PI * 2;
-        // Widening to the hem, in soft gathers that deepen with it.
-        const r = (flare.r0 + (flare.r1 - flare.r0) * t ** 1.4) * (1 + t * flare.gather * (Math.sin(6 * angle + 1.3 + side * 2) + 0.55 * Math.sin(11 * angle + 0.4)));
+        // Widening to the hem, in soft gathers that deepen with it (and, if it starts sunk, coming out of the cloth under it).
+        const sink = flare.sink * (1 - smoothstep(0, SINK_LENGTH, t));
+        const r = (flare.r0 + (flare.r1 - flare.r0) * t ** 1.4) * (1 + t * flare.gather * (Math.sin(6 * angle + 1.3 + side * 2) + 0.55 * Math.sin(11 * angle + 0.4))) - sink;
         const c = Math.cos(angle), s = Math.sin(angle);
         // The round of it about the axis, then let fall: the underside hangs further.
         const rx = (f.x.x * c + f.z.x * s) * r, ry = (f.x.y * c + f.z.y * s) * r, rz = (f.x.z * c + f.z.z * s) * r;
@@ -89,7 +98,7 @@ export function flareMesh(bind: readonly BoneFrame[], flare: Flare): FlareMesh {
         // What of the fall runs along the limb, and what takes it off the axis; never into the limb.
         const slid = -drop * f.y.y;
         let ox = rx + drop * f.y.y * f.y.x, oy = ry - drop + drop * f.y.y * f.y.y, oz = rz + drop * f.y.y * f.y.z;
-        const least = flare.inner0 + (flare.inner1 - flare.inner0) * t + 0.002 + 0.002 * t;
+        const least = flare.inner0 + (flare.inner1 - flare.inner0) * t + 0.002 + 0.002 * t - sink;
         const out = Math.hypot(ox, oy, oz) || 1e-6;
         if (out < least) {
           ox *= least / out;

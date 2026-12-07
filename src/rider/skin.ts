@@ -115,6 +115,8 @@ export interface DigitBuild {
  * this they read as strings of beads and blobs.
  */
 export const TOE_BUILD: DigitBuild = { shaft: 0.96, joint: { spread: 0.28, condyle: 0.62, knob: { out: 0.5, wide: 0.5, high: 0.3, blend: 0.003 } }, pad: { long: 0.36, proud: 0.0003 }, plate: true };
+/** The big toe: two thick phalanges with no waist or knuckle knobs, so its outline runs smooth from the tip to the ball. */
+export const BIG_TOE_BUILD: DigitBuild = { ...TOE_BUILD, shaft: 1, joint: null };
 
 export function digit(s: DigitSpec, sp: Space): { prims: Prim[]; joints: SkinJoint[]; nail: Nail } {
   const built = s.build ?? TOE_BUILD;
