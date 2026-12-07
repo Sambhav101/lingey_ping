@@ -4,7 +4,7 @@
  * body, not tied to it). Each follows one bone; how it moves is clothMotion.ts flareOffset and its shader
  * twin (materials.ts). Pure; no three.js.
  */
-import { PRINT, SURUWAL_HEM } from './body';
+import { PRINT, SLEEVE_END, SURUWAL_HEM } from './body';
 import { TAG_COUNT, type PartMesh } from './build';
 import { BONE, LEFT, type BoneFrame } from './skeleton';
 
@@ -25,6 +25,8 @@ export interface Flare {
   sag: number;
   /** How far inside its radius it starts, m: the sheet comes out of the cloth under it, with no free edge to stand off it and show as a lip. */
   sink: number;
+  /** The share of its length over which it comes out to its radius. */
+  sinkLength: number;
   /** The print's nominal radius (body.ts PRINT). */
   print: number;
   /** How deep its gathers are, as a share of the radius. */
@@ -37,20 +39,27 @@ export const FLARES = {
   // From below the elbow to short of her bent fist, clear above the bangles. Her forearms rise to the
   // ropes, so the loose cloth falls back from them. (Slim, and moving little: a wider bell read as
   // too big, and its hem lifting off the wrist as swaying too much.)
-  sleeve: { bone: BONE.forearm, from: 0.105, to: 0.182, r0: 0.036, r1: 0.0405, inner0: 0.0345, inner1: 0.0345, fall: 0.008, sag: 0.006, sink: 0, print: PRINT.arm, gather: 0.03, motion: 0.22 },
+  sleeve: { bone: BONE.forearm, from: 0.105, to: 0.182, r0: 0.036, r1: 0.0405, inner0: 0.0345, inner1: 0.0345, fall: 0.008, sag: 0.006, sink: 0.0045, sinkLength: 0.45, print: PRINT.arm, gather: 0.03, motion: 0.22 },
   // From below the calf's fullness down to where the ankle band was.
-  leg: { bone: BONE.shin, from: 0.235, to: SURUWAL_HEM - 0.002, r0: 0.0535, r1: 0.058, inner0: 0.052, inner1: 0.041, fall: 0, sag: 0.004, sink: 0.015, print: PRINT.shin, gather: 0.055, motion: 1 },
+  leg: { bone: BONE.shin, from: 0.235, to: SURUWAL_HEM - 0.002, r0: 0.0535, r1: 0.058, inner0: 0.052, inner1: 0.041, fall: 0, sag: 0.004, sink: 0.015, sinkLength: 0.14, print: PRINT.shin, gather: 0.055, motion: 1 },
 } as const satisfies Record<string, Flare>;
 
 /** Rings along a flare and points round it. */
 const RINGS = 26;
 const AROUND = 64;
-/** The share of a flare's length over which one that starts `sink` inside its radius comes out to it. */
-export const SINK_LENGTH = 0.14;
 const smoothstep = (a: number, b: number, x: number): number => {
   const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
   return t * t * (3 - 2 * t);
 };
+/**
+ * How freely the sleeve itself folds and billows `along` m down the forearm: wholly up the arm, not at
+ * all from where its flared end begins. (Its ridges, taller than the end's clearance, broke through it.)
+ */
+export const sleeveEase = (along: number): number => smoothstep(FLARES.sleeve.from, FLARES.sleeve.from - 0.06, along);
+/** There it stands this far out all round instead, m: nearly to its end's width, so it does not pinch in. */
+export const SLEEVE_PLAIN = 0.0035;
+/** That stand-out `along` m down the forearm: drawn back in to the sleeve's open end, deep inside the flared one, where the bangles need the room. */
+export const sleevePlain = (along: number): number => SLEEVE_PLAIN * (1 - sleeveEase(along)) * smoothstep(SLEEVE_END, SLEEVE_END - 0.022, along);
 /** The last of the way down that is the hem's woven border. */
 export const BORDER_FROM = 0.86;
 
@@ -89,7 +98,7 @@ export function flareMesh(bind: readonly BoneFrame[], flare: Flare): FlareMesh {
         const v = base + j * AROUND + i;
         const angle = (i / AROUND) * Math.PI * 2;
         // Widening to the hem, in soft gathers that deepen with it (and, if it starts sunk, coming out of the cloth under it).
-        const sink = flare.sink * (1 - smoothstep(0, SINK_LENGTH, t));
+        const sink = flare.sink * (1 - smoothstep(0, flare.sinkLength, t));
         const r = (flare.r0 + (flare.r1 - flare.r0) * t ** 1.4) * (1 + t * flare.gather * (Math.sin(6 * angle + 1.3 + side * 2) + 0.55 * Math.sin(11 * angle + 0.4))) - sink;
         const c = Math.cos(angle), s = Math.sin(angle);
         // The round of it about the axis, then let fall: the underside hangs further.

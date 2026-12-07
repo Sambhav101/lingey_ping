@@ -15,7 +15,7 @@ import * as THREE from 'three/webgpu';
 import type { BuildContext, Part } from '../core/types';
 import type { Vec3 } from '../sim/pose';
 import { bindInverses } from './anchors';
-import { FLARES, flareMesh } from './flare';
+import { FLARES, flareMesh, sleeveEase, sleevePlain } from './flare';
 import type { DupattaHalf } from './dupatta';
 import { fillNoise } from '../render/noiseVolume';
 import { buildHand } from './hand';
@@ -369,6 +369,8 @@ export async function createRider(context: BuildContext): Promise<Part> {
     return c;
   };
   const forearmBind = bind[BONE.forearm]!;
+  /** How far down its forearm a point of either sleeve is, m. */
+  const alongForearm = (p: Vec3): number => dot(sub(mirrorX(p, p.x < 0 ? -1 : 1), forearmBind.o), forearmBind.y);
   const panelLength = PANEL_HINGE - backPanel.hem;
   const topRig: WindRig = (p, bone, loose) => {
     // Back panel: hinged where it leaves the seat, bending in from there, free at its hem.
@@ -389,7 +391,7 @@ export async function createRider(context: BuildContext): Promise<Part> {
     // Over the body it billows, folds and ripples where it has its ease (clothMotion.ts torsoLift).
     if (b === BONE.spine || b === BONE.pelvis) return [0, torsoLift(p, loose) * (1 - 0.85 * covered(p)), 0];
     // Sleeves: loose up the arm, still under the flared end (billowing there it would come through).
-    if (b === BONE.forearm) return [0, SLEEVE_LIFT * loose * smoothstep(FLARES.sleeve.from + 0.01, FLARES.sleeve.from - 0.03, dot(sub(mirrorX(p, p.x < 0 ? -1 : 1), forearmBind.o), forearmBind.y)), 0];
+    if (b === BONE.forearm) return [0, SLEEVE_LIFT * loose * sleeveEase(alongForearm(p)), 0];
     // (Where the dupatta lies over the shoulder, held like the body under it.)
     return [0, SLEEVE_LIFT * loose * (p.y > 0.38 ? 1 - 0.85 * covered(p) : 1), 0];
   };
@@ -445,8 +447,8 @@ export async function createRider(context: BuildContext): Promise<Part> {
     attr: Record<string, [Float32Array, number]>,
     depth: number,
     seed: number,
-    extra?: (x: number, y: number, z: number) => number,
-    taut?: (x: number, y: number, z: number) => number,
+    extra?: (x: number, y: number, z: number, v: number) => number,
+    taut?: (x: number, y: number, z: number, v: number) => number,
     scale = 26,
     fineDepth = 0.0006,
   ): void => {
@@ -460,8 +462,8 @@ export async function createRider(context: BuildContext): Promise<Part> {
       const ridge = Math.exp(-((noise3(qx + seed, qy, qz) / DRAPE_RIDGE_WIDTH) ** 2));
       const fine = noise3(x * 70 + seed, y * 70, z * 70);
       const rib = cloth[v * 4]!;
-      const slack = 1 - (taut?.(x, y, z) ?? 0);
-      const h = (ridge * depth * (0.45 + 0.55 * Math.min(cloth[v * 4 + 3]!, 1)) * slack + fine * fineDepth * slack + (extra?.(x, y, z) ?? 0)) * (1 - rib * 0.85);
+      const slack = 1 - (taut?.(x, y, z, v) ?? 0);
+      const h = (ridge * depth * (0.45 + 0.55 * Math.min(cloth[v * 4 + 3]!, 1)) * slack + fine * fineDepth * slack + (extra?.(x, y, z, v) ?? 0)) * (1 - rib * 0.85);
       // aAxis.w: the baked height, so the materials can shade the valleys between folds.
       axis[v * 4 + 3] = h;
       return h;
@@ -469,7 +471,16 @@ export async function createRider(context: BuildContext): Promise<Part> {
   };
   topAttr.aOrg = clothOrigins(top, bind);
   trouserAttr.aOrg = clothOrigins(trousers, bind);
-  drape(top, topAttr, 0.0048, 3.7);
+  // (Toward its flared end the sleeve's folds give way to a plain tube.)
+  const onForearm = (v: number): boolean => top.skinIndex[v * 4] === BONE.forearm || top.skinIndex[v * 4] === BONE.forearm + LEFT;
+  drape(
+    top,
+    topAttr,
+    0.0048,
+    3.7,
+    (x, y, z, v) => (onForearm(v) ? sleevePlain(alongForearm({ x, y, z })) : 0),
+    (x, y, z, v) => (onForearm(v) ? 1 - sleeveEase(alongForearm({ x, y, z })) : 0),
+  );
   // The suruwal: its knee folds over the same soft drape. (No rings gathered above the ankle:
   // they read as grooves cut round the leg.)
   drape(
