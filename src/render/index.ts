@@ -6,9 +6,9 @@
 import * as THREE from 'three/webgpu';
 import { Fn, dot, float, interleavedGradientNoise, mix, mrt, output, pass, renderOutput, screenCoordinate, screenUV, smoothstep, vec2, vec3, vec4, velocity } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import type { BuildContext, Pipeline } from '../core/types';
 import type { N } from './tsl';
+import { traa } from './traa';
 
 export const EXPOSURE = 0.8;
 /** The grade: S-curve strength, saturation and vignette depth at the corners. */

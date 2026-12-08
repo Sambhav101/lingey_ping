@@ -2,7 +2,9 @@ import * as THREE from 'three/webgpu';
 import { DESIGN_ASPECT, VIEWS, clampLook, type Look } from './app/cameraPose';
 import { endJobs, onJobProgress } from './app/jobs';
 import { createInput } from './app/input';
-import { pickQuality } from './app/quality';
+import { addressFor, graphicsFor, graphicsLabel, needsRebuild, nextGraphics, pickGraphics, type GraphicsLevel } from './app/graphics';
+import { createGraphicsControl, loadGraphicsLevel, saveGraphicsLevel, showGraphicsLevel } from './app/graphicsMenu';
+import { element } from './app/dom';
 import { createResolutionScaler, fullPixelRatio } from './app/resolution';
 import { createRig, createRigUpdater } from './app/rig';
 import { SHOTS } from './app/shots';
@@ -45,11 +47,13 @@ const params = new URLSearchParams(location.search);
 const shot = SHOTS[params.get('shot') ?? ''];
 const autopump = params.has('autopump');
 const fixedSize = params.get('res')?.split('x').map(Number);
-/** Full on a laptop or desktop, medium on a touch screen; ?quality=full|medium chooses. */
 const touch = window.matchMedia('(pointer: coarse)').matches;
 document.body.classList.toggle('touch', touch);
-const quality = pickQuality(location.search, touch);
-const detail = Number(params.get('detail') ?? quality.detail);
+/** The graphics level (DESIGN.md D8): the visitor's last choice, else Auto (Low on a touch screen); ?graphics= or ?quality= chooses. */
+let graphics = pickGraphics(location.search, touch, loadGraphicsLevel());
+// (Chosen before anything is built, and named on the loading screen at once.)
+showGraphicsLevel(graphics.level);
+const detail = Number(params.get('detail') ?? graphics.quality.detail);
 /** Test the first-person view's field of view: ?fov=62 (vertical degrees; the default stays). */
 const testFov = Number(params.get('fov'));
 if (testFov >= 30 && testFov <= 110) VIEWS.eyes.fov = testFov;
@@ -59,12 +63,6 @@ const debugLook = params.get('look')?.split(',').map((v) => (Number(v) * Math.PI
 const debugCamera = params.get('cam')?.split(',').map(Number);
 
 window.__lingey = { ready: false, error: null, buildMs: 0 };
-
-function element(id: string): HTMLElement {
-  const found = document.getElementById(id);
-  if (!found) throw new Error(`missing #${id}`);
-  return found;
-}
 
 /** Loading screen: a bar that follows the geometry builds, and a line saying what is happening. */
 function showProgress(fraction: number, text?: string): void {
@@ -98,9 +96,9 @@ function showFailure(text: string): void {
 
 async function start(): Promise<void> {
   const began = performance.now();
-  // Phones and tablets cannot run the scene yet (it never reached a playable speed on a phone);
-  // ?quality=medium|full still tries, for testing.
-  if (touch && !params.has('quality')) throw new Unsupported("Lingey ping isn't supported on phones and tablets yet. Please open it on a laptop or desktop.");
+  // Phones and tablets cannot run the scene yet: tried 2026-12-08 on an iPhone at Low, it took 153 s
+  // to load and drew 3 frames a second. ?graphics= (or ?quality=) still tries, for testing.
+  if (touch && !params.has('graphics') && !params.has('quality')) throw new Unsupported("Lingey ping isn't supported on phones and tablets yet. Please open it on a laptop or desktop.");
   if (!canRender()) throw new Unsupported('This browser cannot draw the swing: it needs WebGPU or WebGL 2, and neither is available here. Try a recent Chrome, Edge, Safari or Firefox on a laptop or desktop, with hardware acceleration on.');
   // The slow geometry is built in workers: start all of it now, the world's (longest) first.
   onJobProgress((done, total) => showProgress(0.05 + 0.85 * (done / Math.max(total, 1)), 'Building the land, the trees and the swing…'));
@@ -155,13 +153,16 @@ async function start(): Promise<void> {
   swing.place((6 * Math.PI) / 180, 0, NEUTRAL_LEAN);
 
   // (A phone may go well under half the pixels: it is the touch devices' medium build that has the room.)
-  const scaler = createResolutionScaler(1000 / 60, detail < 1 ? 0.3 : 0.5);
-  const adapt = !shot && !params.has('noadapt');
+  const newScaler = () => createResolutionScaler(1000 / 60, detail < 1 ? 0.3 : 0.5);
+  let scaler = newScaler();
+  /** The resolution may follow the frame rate (not in review shots, at a fixed size, or with ?noadapt); the level may still hold it. */
+  const adapt = !shot && !fixedSize && !params.has('noadapt');
   function resize(): void {
     // (A hidden or collapsed window has no size, and a render target cannot be empty.)
     const width = Math.max(fixedSize?.[0] ?? window.innerWidth, 1);
     const height = Math.max(fixedSize?.[1] ?? window.innerHeight, 1);
-    const ratio = fixedSize ? 1 : fullPixelRatio(width, height, window.devicePixelRatio, quality.maxWidth, quality.maxHeight) * scaler.scale;
+    const { maxWidth, maxHeight } = graphics.quality;
+    const ratio = fixedSize ? 1 : fullPixelRatio(width, height, window.devicePixelRatio, maxWidth, maxHeight) * scaler.scale;
     renderer.setPixelRatio(ratio);
     renderer.setSize(width, height, !fixedSize);
     camera.aspect = width / height;
@@ -173,6 +174,8 @@ async function start(): Promise<void> {
   const stats = element('stats');
   stats.hidden = !params.has('stats');
   const hint = element('hint');
+  /** The visitor may change the level (not in review shots or measuring runs, which keep theirs). */
+  const graphicsChoosable = !shot && !params.has('perf');
   const input = createInput(document.body, {
     onGesture: () => sound.start(),
     onToggleView: () => {
@@ -184,7 +187,28 @@ async function start(): Promise<void> {
     onToggleStats: () => {
       stats.hidden = !stats.hidden;
     },
+    onCycleGraphics: () => {
+      if (graphicsChoosable) chooseGraphics(nextGraphics(graphics.level));
+    },
   });
+  const graphicsControl = createGraphicsControl(graphics.level, chooseGraphics);
+  /** A new level: the resolution changes at once; a new detail means building the world again, so the page reloads. */
+  function chooseGraphics(level: GraphicsLevel): void {
+    saveGraphicsLevel(level);
+    const address = addressFor(location.href, level);
+    if (needsRebuild(graphics.level, level)) {
+      graphicsControl.say(`Graphics: ${graphicsLabel(level)} (reloading…)`);
+      // (A moment to read the notice first.)
+      window.setTimeout(() => location.replace(address), 600);
+      return;
+    }
+    if (address !== location.href) history.replaceState(history.state, '', address);
+    graphics = graphicsFor(level);
+    scaler = newScaler();
+    resize();
+    graphicsControl.setLevel(level);
+    graphicsControl.say(`Graphics: ${graphicsLabel(level)}`);
+  }
 
   // Eased toward where the input points, like a head with some weight.
   const look: Look = {
@@ -292,14 +316,17 @@ async function start(): Promise<void> {
     frames += 1;
     // The loading screen goes once a few frames are up (not after 40: a phone drawing one frame in
     // several seconds would sit behind it for minutes, as the scene crawled).
-    if (frames === 6) element('loading').classList.add('done');
+    if (frames === 6) {
+      element('loading').classList.add('done');
+      graphicsControl.setAvailable(graphicsChoosable);
+    }
     if (frames === 40) {
       window.__lingey.buildMs = performance.now() - began;
       window.__lingey.ready = true;
     }
     intervals.push(interval);
     if (intervals.length > 240) intervals.shift();
-    if (adapt && !fixedSize && frames > 6 && scaler.sample(interval, frames > 90)) resize();
+    if (adapt && graphics.adapt && frames > 6 && scaler.sample(interval, frames > 90)) resize();
 
     if (pumping) pumped += dt;
     hint.classList.toggle('gone', pumped > HINT_SECONDS);

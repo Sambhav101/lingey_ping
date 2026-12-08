@@ -21,6 +21,8 @@ export interface InputHandlers {
   onToggleStats(): void;
   /** M mutes and unmutes the sound. */
   onToggleMute(): void;
+  /** G moves to the next graphics level. */
+  onCycleGraphics(): void;
 }
 
 const MOUSE_SPEED = 0.0023; // radians per pixel
@@ -68,6 +70,8 @@ export function createInput(surface: HTMLElement, handlers: InputHandlers): Inpu
       handlers.onToggleStats();
     } else if (event.code === 'KeyM' && !event.repeat) {
       handlers.onToggleMute();
+    } else if (event.code === 'KeyG' && !event.repeat) {
+      handlers.onCycleGraphics();
     }
   });
   window.addEventListener('keyup', (event) => {

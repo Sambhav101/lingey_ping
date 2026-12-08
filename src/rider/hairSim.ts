@@ -236,8 +236,7 @@ export function createHairSim(options: HairOptions = {}): HairSim {
   };
 
   // --- Collision: push the particle at `o` out of the head ellipsoid and every body shape. ---
-  function collide(input: HairInput, o: number): boolean {
-    const h = input.head;
+  function collide(input: HairInput, h: HeadFrame, o: number): boolean {
     let hit = false;
     // Head ellipsoid (inflated), in head-local coordinates scaled to a unit sphere.
     const dx = position[o]! - h.origin.x, dy = position[o + 1]! - h.origin.y, dz = position[o + 2]! - h.origin.z;
@@ -298,12 +297,12 @@ export function createHairSim(options: HairOptions = {}): HairSim {
     position[o + 2] = az + dz * k;
   }
 
-  function substep(input: HairInput, hdt: number): void {
+  function substep(input: HairInput, head: HeadFrame, hdt: number): void {
     const gx = input.gravity.x, gy0 = input.gravity.y, gz0 = input.gravity.z;
     const w2 = input.omega * input.omega, al = input.alpha;
     for (let g = 0; g < guides; g++) {
       const base = g * points * 3;
-      rootSeat(input.head, g, position, base);
+      rootSeat(head, g, position, base);
       for (let k = 0; k < 6; k++) velocity[base + k] = 0;
       const s = segment[g]!;
       const dg = drag[g]!;
@@ -349,7 +348,7 @@ export function createHairSim(options: HairOptions = {}): HairSim {
         correction[j] = correction[j + 1] = correction[j + 2] = 0;
         touching[i] = 0;
         for (let pass = 0; pass < 2; pass++) {
-          if (collide(input, o)) touching[i] = 1;
+          if (collide(input, head, o)) touching[i] = 1;
           const bx = position[o]!, by = position[o + 1]!, bz = position[o + 2]!;
           follow(o, s);
           correction[j] = correction[j]! + position[o]! - bx;
@@ -381,6 +380,11 @@ export function createHairSim(options: HairOptions = {}): HairSim {
       }
     }
   }
+
+  // The head at the end of the last step, and between it and this one's, for each substep.
+  const lastHead = createHeadFrame();
+  const head = createHeadFrame();
+  let headKnown = false;
 
   // Phase of the large eddies, advanced with the air speed (they pass faster in faster air).
   let eddyPhase = 0;
@@ -441,9 +445,20 @@ export function createHairSim(options: HairOptions = {}): HairSim {
       updateTurbulence(input, dt);
       const count = Math.min(Math.ceil(dt / SUBSTEP - 1e-6), MAX_SUBSTEPS);
       const h = Math.min(dt / count, SUBSTEP * 1.5);
-      for (let k = 0; k < count; k++) substep(input, h);
+      if (!headKnown) copyHead(input.head, lastHead);
+      headKnown = true;
+      // The head moves through the frame, not all at its first substep: a jump there and a stop
+      // for the rest yanked the hair each frame, and at a peak (little gravity or air to straighten
+      // it) the yanks folded the strands into zig-zags as the rider sat up (owner, 2026-12-08).
+      for (let k = 0; k < count; k++) {
+        blendHead(lastHead, input.head, (k + 1) / count, head);
+        substep(input, head, h);
+      }
+      copyHead(input.head, lastHead);
     },
     reset(input) {
+      copyHead(input.head, lastHead);
+      headKnown = true;
       velocity.fill(0);
       turbulence.fill(0);
       eddyPhase = 0;
@@ -464,12 +479,28 @@ export function createHairSim(options: HairOptions = {}): HairSim {
           position[o] = position[o - 3]! + fx * segment[g]!;
           position[o + 1] = position[o - 2]! + fy * segment[g]!;
           position[o + 2] = position[o - 1]! + fz * segment[g]!;
-          collide(input, o);
+          collide(input, input.head, o);
           follow(o, segment[g]!);
         }
       }
     },
   };
+}
+
+const createHeadFrame = (): HeadFrame => ({ origin: { x: 0, y: 0, z: 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 }, z: { x: 0, y: 0, z: 1 } });
+const HEAD_KEYS = ['origin', 'x', 'y', 'z'] as const;
+
+function copyHead(from: Readonly<HeadFrame>, to: HeadFrame): void {
+  for (const key of HEAD_KEYS) Object.assign(to[key], from[key]);
+}
+
+/** `out` = the head part way (f = 0..1) from `a` to `b`; the axes are blended, not renormalised (they turn little in a frame). */
+function blendHead(a: Readonly<HeadFrame>, b: Readonly<HeadFrame>, f: number, out: HeadFrame): void {
+  for (const key of HEAD_KEYS) {
+    out[key].x = a[key].x + (b[key].x - a[key].x) * f;
+    out[key].y = a[key].y + (b[key].y - a[key].y) * f;
+    out[key].z = a[key].z + (b[key].z - a[key].z) * f;
+  }
 }
 
 /** Storage for `hairShapes`: 11 capsules. */

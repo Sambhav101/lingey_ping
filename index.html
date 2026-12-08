@@ -22,11 +22,19 @@
       #status { margin: 0; font-size: 1rem; opacity: .8; min-height: 1.4em; max-width: 36rem; }
       #loading.failed .track { display: none; }
       #loading.failed #status { opacity: 1; }
-      #hint { position: absolute; left: 0; right: 0; bottom: 6vh; text-align: center; transition: opacity 1.2s; }
+      /* (Above the loading screen: the controls are read while the world builds. Its title shows once the screen goes.) */
+      #hint { position: absolute; left: 0; right: 0; bottom: 6vh; z-index: 1; text-align: center; transition: opacity 1.2s; }
+      #overlay:has(#loading:not(.done)) #hint h1 { visibility: hidden; }
+      #overlay:has(#loading.failed) #hint { display: none; }
       #hint.gone { opacity: 0; }
       #hint h1 { margin: 0 0 .35rem; font-size: 2.6rem; font-weight: 400; }
       #hint p { margin: 0; font-size: 1.25rem; letter-spacing: .04em; }
       #hint small { font-size: 1rem; opacity: .7; }
+      #hint kbd { display: inline-block; min-width: 1.5em; margin: 0 .2em; padding: 0 .35em; border: 1px solid rgb(255 255 255 / 45%);
+        border-radius: 4px; background: rgb(0 0 0 / 25%); font: .8em/1.6 ui-sans-serif, system-ui, sans-serif; text-shadow: none; }
+      #hint p.keys { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem 1.4rem; margin-top: .7rem; font-size: 1rem; }
+      #hint p.keys span { opacity: .85; }
+      #hint p.keys kbd { margin: 0 .4em 0 0; }
       .touch-only { display: none; }
       body.touch .touch-only { display: block; }
       body.touch .desktop-only { display: none; }
@@ -34,6 +42,22 @@
       body.touch #hint p { font-size: 1.05rem; }
       #stats { position: absolute; top: 12px; left: 12px; margin: 0; padding: 8px 10px; white-space: pre;
         font: 12px/1.5 ui-monospace, Menlo, monospace; background: rgb(0 0 0 / 50%); border-radius: 6px; }
+      #gfx { position: absolute; top: 14px; right: 14px; height: 36px; padding: 0 13px 0 10px; border: 0; border-radius: 18px;
+        display: flex; align-items: center; gap: 7px; pointer-events: auto; cursor: pointer; color: #fff; font: inherit; font-size: .95rem;
+        background: rgb(0 0 0 / 35%); opacity: .7; transition: opacity .3s; }
+      #gfx:hover, #gfx:focus-visible, #gfx[aria-expanded="true"] { opacity: 1; }
+      #gfx[hidden], #gfx-menu[hidden] { display: none; }
+      #gfx-menu { position: absolute; top: 58px; right: 14px; min-width: 200px; padding: 6px; pointer-events: auto;
+        background: rgb(14 15 18 / 85%); border-radius: 10px; text-shadow: none; }
+      #gfx-menu p { margin: 4px 10px 6px; font-size: .8rem; opacity: .6; letter-spacing: .12em; text-transform: uppercase; }
+      #gfx-menu button { display: block; width: 100%; padding: 7px 10px 7px 28px; border: 0; border-radius: 6px; position: relative;
+        background: none; color: #fff; font: inherit; font-size: 1rem; text-align: left; cursor: pointer; }
+      #gfx-menu button:hover, #gfx-menu button:focus-visible { background: rgb(255 255 255 / 10%); }
+      #gfx-menu button[aria-checked="true"]::before { content: '✓'; position: absolute; left: 10px; }
+      #gfx-menu small { display: block; font-size: .8rem; opacity: .6; }
+      #notice { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 14px;
+        border-radius: 6px; background: rgb(0 0 0 / 45%); font-size: 1rem; opacity: 0; transition: opacity .4s; }
+      #notice.on { opacity: 1; }
     </style>
   </head>
   <body>
@@ -41,14 +65,30 @@
     <div id="overlay">
       <div id="hint">
         <h1>लिङ्गे पिङ</h1>
-        <p class="desktop-only">Hold Space to swing higher</p>
-        <p class="desktop-only">Move the mouse or drag to look around</p>
-        <p class="desktop-only"><small>V changes the view · M mutes · Esc frees the mouse</small></p>
+        <p class="desktop-only">Hold <kbd>Space</kbd> to swing higher</p>
+        <p class="desktop-only">Move the mouse to look around</p>
+        <p class="desktop-only keys">
+          <span><kbd>V</kbd>view</span><span><kbd>M</kbd>sound</span><span><kbd>G</kbd>graphics: <span data-graphics-label>Auto</span></span><span><kbd>Esc</kbd>free the mouse</span>
+        </p>
         <p class="touch-only">Hold the screen to swing higher</p>
         <p class="touch-only">Swipe to look around</p>
         <p class="touch-only"><small>Double-tap to change the view</small></p>
       </div>
       <pre id="stats" hidden></pre>
+      <p id="notice" role="status" aria-live="polite"></p>
+      <button id="gfx" type="button" aria-label="Graphics (G)" title="Graphics (G)" aria-haspopup="menu" aria-expanded="false" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" />
+        </svg>
+        <span data-graphics-label>Auto</span>
+      </button>
+      <div id="gfx-menu" role="menu" aria-label="Graphics" hidden>
+        <p>Graphics</p>
+        <button type="button" role="menuitemradio" data-level="auto">Auto<small>Adjusts to your computer</small></button>
+        <button type="button" role="menuitemradio" data-level="high">High<small>Full resolution, up to 4K</small></button>
+        <button type="button" role="menuitemradio" data-level="balanced">Balanced<small>Up to 1440p, adjusts</small></button>
+        <button type="button" role="menuitemradio" data-level="low">Low<small>Lighter scene (reloads)</small></button>
+      </div>
       <div id="loading" role="status" aria-live="polite">
         <h2>लिङ्गे पिङ</h2>
         <p class="sub">Lingey ping</p>
