@@ -38,6 +38,8 @@ export const MAP = { x0: -6400, z0: -8704, width: 2400, height: 1920, texel: 16 
 export const HOUSE_STRIDE = 10;
 /** Floats per tree: x, y, z, crown radius, height, tone (0..1), kind (0 broadleaf, 1 pine), sunlight (0..1). */
 export const TREE_STRIDE = 8;
+/** Metres of seen hill edge to a tree, where a stand grows (it was 6: a picket line on every crest). */
+const EDGE_TREE_SPACING = 14;
 
 export interface Hills {
   /** RGBA, MAP.width by MAP.height: R earth tracks, G yards round the houses, B footpaths (A unused). */
@@ -253,8 +255,8 @@ export function planHills(seed = 4127): HillPlan {
     // Never thinner than about two and a half pixels of a 3840-wide frame (0.6 m a pixel per km):
     // far off, fewer and broader crowns stand for the many.
     const least = r * 0.00075;
-    const radius = Math.max((pine ? 3 + random() * 1.8 : 4.5 + random() * 4) * scale, least);
-    const height = Math.max((pine ? 14 + random() * 10 : 10 + random() * 8) * scale, radius * (pine ? 3.2 : 1.7));
+    const radius = Math.max((pine ? 3.4 + random() * 1.6 : 3 + random() * 2.5) * scale, least);
+    const height = Math.max((pine ? 12 + random() * 7 : 8 + random() * 5) * scale, radius * (pine ? 2.8 : 1.7));
     trees.push(x, y - curvatureDrop(r) - 1.5, z, radius, height, random(), pine ? 1 : 0, sunlight(g.h, x, y + height * 0.7, z));
   };
 
@@ -437,24 +439,26 @@ export function planHills(seed = 4127): HillPlan {
     if (inMap(x, z)) lay(walk(x, z, { grade: 0.45, legs: [35, 90], strip: 20 + random() * 30, length: 500, step: 8, side: random() < 0.5 ? 1 : -1, owner: --walker }), 'path', walker);
   }
 
-  // Trees on the seen edges of the hills: about one in 6 m along an edge whatever its distance, in
-  // ragged runs with gaps, few over the fields; pines likelier where the ground stands proud.
+  // Trees on the seen edges of the hills: one in EDGE_TREE_SPACING m along an edge whatever its
+  // distance, where a stand grows, with long bare stretches between; few over the fields; pines
+  // likelier where the ground stands proud. Some stand a little behind the edge, so they are not
+  // all in one row on the skyline.
   const bearing = (2 * Math.PI) / BEARINGS;
   for (let n = 0; n < s.edges.length; n += 2) {
     const r = NEAR_FIELD + s.edges[n + 1]! * STEP;
     if (r < 1100 || r > 7600) continue;
     const a = (s.edges[n]! + random() - 0.5) * bearing;
-    const out = r + random() * 22 - 6;
+    const out = r + random() * 36 - 6;
     const x = out * Math.sin(a);
     const z = EYE.z - out * Math.cos(a);
     const k = cellOf(x, z);
     if (k < 0 || g.own[k]! > 0.2 || g.above[k]! < 12 || g.up[k]! < 0.55) continue;
-    const stand = clamp(0.75 + 0.7 * fbm2(x / 330 + 7.7, z / 330 - 2.1, 2), 0, 1) * (g.farmed[k]! > 0.5 ? 0.3 : 1);
-    if (random() > Math.min((r * bearing) / 6, 1) * stand) continue;
-    const pine = (g.form[k]! > 0.15 && random() < 0.55) || random() < 0.12;
+    const stand = clamp(0.35 + 1.1 * fbm2(x / 330 + 7.7, z / 330 - 2.1, 2), 0, 1) * (g.farmed[k]! > 0.5 ? 0.25 : 1);
+    if (random() > Math.min((r * bearing) / EDGE_TREE_SPACING, 1) * stand) continue;
+    const pine = (g.form[k]! > 0.15 && random() < 0.35) || random() < 0.08;
     addTree(x, z, pine);
-    // Often two or three stand together.
-    for (let more = 0; more < 2 && random() < 0.45; more++) addTree(x + (random() - 0.5) * 22, z + (random() - 0.5) * 22, pine);
+    // Now and then two or three stand together.
+    for (let more = 0; more < 2 && random() < 0.3; more++) addTree(x + (random() - 0.5) * 30, z + (random() - 0.5) * 30, pine);
   }
   return { houses, trees, lines };
 }

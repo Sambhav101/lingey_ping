@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { DESIGN_ASPECT, VIEWS, clampLook, type Look } from './app/cameraPose';
+import { DESIGN_ASPECT, VIEWS, clampLook, wrapAngle, type Look } from './app/cameraPose';
 import { endJobs, onJobProgress } from './app/jobs';
 import { createInput } from './app/input';
 import { addressFor, graphicsFor, graphicsLabel, needsRebuild, nextGraphics, pickGraphics, type GraphicsLevel } from './app/graphics';
@@ -57,8 +57,10 @@ const detail = Number(params.get('detail') ?? graphics.quality.detail);
 /** Test the first-person view's field of view: ?fov=62 (vertical degrees; the default stays). */
 const testFov = Number(params.get('fov'));
 if (testFov >= 30 && testFov <= 110) VIEWS.eyes.fov = testFov;
-/** Debug head turn: ?look=yaw,pitch in degrees. */
+/** Debug head turn: ?look=yaw,pitch in degrees (over a shot's own). */
 const debugLook = params.get('look')?.split(',').map((v) => (Number(v) * Math.PI) / 180);
+/** Debug orbit distance for the view from behind: ?zoom=1.5 (times its usual distance). */
+const debugZoom = Number(params.get('zoom')) || undefined;
 /** Debug close-ups: ?cam=x,y,z,tx,ty,tz in the seat frame (position, then target), optional ,fov. */
 const debugCamera = params.get('cam')?.split(',').map(Number);
 
@@ -212,10 +214,11 @@ async function start(): Promise<void> {
 
   // Eased toward where the input points, like a head with some weight.
   const look: Look = {
-    yaw: shot?.lookYaw ?? debugLook?.[0] ?? 0,
-    pitch: shot?.lookPitch ?? debugLook?.[1] ?? 0,
+    yaw: debugLook?.[0] ?? shot?.lookYaw ?? 0,
+    pitch: debugLook?.[1] ?? shot?.lookPitch ?? 0,
+    zoom: debugZoom ?? 1,
   };
-  const wanted: Look = { yaw: 0, pitch: 0 };
+  const wanted: Look = { yaw: 0, pitch: 0, zoom: 1 };
 
   const frame: Frame = {
     look,
@@ -237,8 +240,12 @@ async function start(): Promise<void> {
       clampLook(view, input.look, input.look);
       clampLook(view, input.look, wanted);
       const ease = 1 - Math.exp(-dt / 0.07);
-      look.yaw += (wanted.yaw - look.yaw) * ease;
+      // The short way round where the view goes all the way round; elsewhere never through
+      // behind the head, outside the view's limits.
+      if (VIEWS[view].limits.wrap) look.yaw = wrapAngle(look.yaw + wrapAngle(wanted.yaw - look.yaw) * ease);
+      else look.yaw += (wanted.yaw - look.yaw) * ease;
       look.pitch += (wanted.pitch - look.pitch) * ease;
+      look.zoom += (wanted.zoom - look.zoom) * ease;
     }
     // Forward is -z, so a headwind pushes the rider back.
     if (!shot) swing.advance(dt, pumping, -breeze.wind.z);

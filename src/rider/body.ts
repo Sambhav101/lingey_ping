@@ -76,7 +76,10 @@ export function topShape(fr: BoneFrame[]): Shape {
     ell(S, [0, 0.235, -0.002], [0.128, 0.1, 0.092], s),
     ell(S, [0, 0.335, 0.002], [0.14, 0.12, 0.108], s),
     ell(S, [0.058, 0.352, -0.058], [0.074, 0.074, 0.062], { ...s, k: 0.04 }),
-    ell(S, [0.064, 0.375, 0.052], [0.078, 0.095, 0.056], { ...s, k: 0.04 }),
+    // The upper back: one broad curve over both shoulder blades, a shallow groove down the spine.
+    // (Two rounder blades set 6.4 cm off the midline left a valley between them, 1.7 cm deep
+    // below the neck: from behind they read as a second bust. Owner, 2026-12-08.)
+    ell(S, [0.04, 0.39, 0.03], [0.1, 0.09, 0.07], { ...s, k: 0.06 }),
     cone(S, [0, 0.45 + SHOULDER_RISE, 0.014], S, [BODY.shoulderHalfWidth - 0.024, 0.442 + SHOULDER_RISE, 0.006], 0.05, 0.035, { ...s, k: 0.03 }),
     shoulderSlope(S, SHOULDER_SLOPE.ease, { ...s, k: 0.025 }),
     // Over the skin of the upper chest and the collarbones, up to the neck opening.
@@ -219,7 +222,10 @@ export function headShape(fr: BoneFrame[]): Shape {
     // cord. (Round 6 added a windpipe ridge and a notch cut above the breastbone: on the thinner
     // neck they read as an Adam's apple and a dark hole in the throat.)
     cone(S, [0, 0.4, -0.0144], S, [0, 0.505, -0.0098], 0.039, 0.033, sp),
-    cone(H, [0, -0.005, 0.0025], H, [0, 0.1, 0.01], 0.041, 0.033, { ...h, blend: 0.07, k: 0.018 }),
+    // (Its foot set forward under the kurta's collar: round about the head's joint, it stood
+    // 0.4-2 cm out through the back of the kurta, more the further she lay back, and showed
+    // as a bulb of skin over the collar once the hair lifted off the nape. Owner, 2026-12-08.)
+    cone(H, [0, -0.005, -0.015], H, [0, 0.1, 0.01], 0.038, 0.033, { ...h, blend: 0.07, k: 0.018 }),
     cone(H, [0.047, 0.155, 0.022], S, [0.014, 0.445 + SHOULDER_RISE, -0.046], 0.007, 0.0056, { ...h, blend: 0.08, k: 0.018 }),
     // The throat's foot, filled where the neck meets the chest: with the head carried forward the
     // corner there showed as a dent (tests/face.test.ts).

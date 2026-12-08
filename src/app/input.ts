@@ -1,7 +1,8 @@
 /**
  * Two things you can do: swing higher (hold Space; on a touch screen, hold a finger on it) and look
  * around (mouse movement once captured, otherwise dragging or swiping; arrow keys too). A double tap
- * changes the view. A mouse drag never makes the swing go higher.
+ * changes the view. A mouse drag never makes the swing go higher. The scroll wheel moves the view
+ * from behind in and out.
  */
 import type { Look } from './cameraPose';
 
@@ -40,10 +41,11 @@ export function createInput(surface: HTMLElement, handlers: InputHandlers): Inpu
   const down = new Map<number, { x: number; y: number; at: number }>();
   let lastTap: { x: number; y: number; at: number } | null = null;
   const arrows = new Set<string>();
-  const look: Look = { yaw: 0, pitch: 0 };
+  const look: Look = { yaw: 0, pitch: 0, zoom: 1 };
 
   const turnBy = (yaw: number, pitch: number): void => {
-    look.yaw = Math.min(Math.max(look.yaw + yaw, -Math.PI), Math.PI);
+    // (Unbounded here: the app clamps it to the view, or wraps it where the view goes all the way round.)
+    look.yaw += yaw;
     look.pitch = Math.min(Math.max(look.pitch + pitch, -Math.PI / 2), Math.PI / 2);
   };
   const locked = (): boolean => document.pointerLockElement === surface;
@@ -80,6 +82,17 @@ export function createInput(surface: HTMLElement, handlers: InputHandlers): Inpu
     arrows.delete(event.code);
   });
 
+  // Out and in by the same factor per notch, whatever the zoom: about 12% a notch of a mouse wheel.
+  // (Unbounded here too: the app clamps it to its range.)
+  surface.addEventListener(
+    'wheel',
+    (event) => {
+      event.preventDefault();
+      const notches = event.deltaY * (event.deltaMode === 1 ? 1 / 3 : event.deltaMode === 2 ? 10 : 1 / 100);
+      look.zoom *= Math.exp(notches * 0.12);
+    },
+    { passive: false },
+  );
   surface.addEventListener('pointerdown', (event) => {
     handlers.onGesture();
     if (event.button !== 0) return;

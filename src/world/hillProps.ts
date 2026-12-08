@@ -168,55 +168,91 @@ function createHouses(data: Float32Array): THREE.InstancedMesh[] {
   return meshes;
 }
 
-/** A round crown: a 12-cornered ball pushed in and out by noise, wider than tall, standing on nothing (its trunk is under a pixel). Unit radius, from y 0.12 to 1. */
-function crownGeometry(seed: number): THREE.BufferGeometry {
-  const f = (1 + Math.sqrt(5)) / 2;
-  const corners = [-1, f, 0, 1, f, 0, -1, -f, 0, 1, -f, 0, 0, -1, f, 0, 1, f, 0, -1, -f, 0, 1, -f, f, 0, -1, f, 0, 1, -f, 0, -1, -f, 0, 1];
-  const faces = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1];
-  const positions = new Float32Array(corners.length);
-  const normals = new Float32Array(corners.length);
-  for (let i = 0; i < corners.length; i += 3) {
-    const l = Math.hypot(corners[i]!, corners[i + 1]!, corners[i + 2]!);
-    const x = corners[i]! / l;
-    const y = corners[i + 1]! / l;
-    const z = corners[i + 2]! / l;
-    const r = 1 + 0.3 * noise3(x * 1.9 + seed, y * 1.9, z * 1.9);
-    positions.set([x * r, 0.56 + y * 0.44 * r, z * r], i);
-    normals.set([x, y, z], i);
-  }
+/** The lump every crown is built from: an icosahedron's 12 corners (on the unit sphere) and 20 faces. */
+const PHI = (1 + Math.sqrt(5)) / 2;
+const LUMP_CORNERS = [-1, PHI, 0, 1, PHI, 0, -1, -PHI, 0, 1, -PHI, 0, 0, -1, PHI, 0, 1, PHI, 0, -1, -PHI, 0, 1, -PHI, PHI, 0, -1, PHI, 0, 1, -PHI, 0, -1, -PHI, 0, 1].map(
+  (v) => v / Math.hypot(1, PHI),
+);
+const LUMP_FACES = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1];
+
+/** A lump of a crown: centre x, y, z, then its half-width and half-height, all in the tree's unit (radius 1 across, height 1). */
+type Lump = readonly [number, number, number, number, number];
+
+/**
+ * A crown of a few overlapping lumps, each an icosahedron pushed in and out by noise: a ragged,
+ * uneven outline against the sky rather than a ball or a cone. A broad crown stands on nothing (its
+ * trunk is under a pixel): its lowest lump comes down to the ground. Normals point out from each lump,
+ * tipped upward, so a crown is lit as one mass that is brighter on top.
+ */
+function crownGeometry(lumps: readonly Lump[], seed: number): THREE.BufferGeometry {
+  const positions = new Float32Array(lumps.length * LUMP_CORNERS.length);
+  const normals = new Float32Array(positions.length);
+  const index: number[] = [];
+  lumps.forEach(([cx, cy, cz, w, h], n) => {
+    const at = n * LUMP_CORNERS.length;
+    for (let i = 0; i < LUMP_CORNERS.length; i += 3) {
+      const x = LUMP_CORNERS[i]!;
+      const y = LUMP_CORNERS[i + 1]!;
+      const z = LUMP_CORNERS[i + 2]!;
+      const r = 1 + 0.35 * noise3(x * 2.1 + seed + n * 3.7, y * 2.1, z * 2.1);
+      positions.set([cx + x * w * r, cy + y * h * r, cz + z * w * r], at + i);
+      const ny = y + 0.35;
+      const nl = Math.hypot(x, ny, z);
+      normals.set([x / nl, ny / nl, z / nl], at + i);
+    }
+    for (const f of LUMP_FACES) index.push(at / 3 + f);
+  });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  geometry.setIndex(faces);
+  geometry.setIndex(index);
   return geometry;
 }
 
-/** A pine: two tiers of boughs, each a six-sided skirt, the lower wider than the foot of the upper, from y 0.14 to 1, unit radius at its foot (the profile runs upward, which turns the faces outward). */
-function pineGeometry(): THREE.BufferGeometry {
-  const profile = [[1, 0.14], [0.42, 0.46], [0.68, 0.48], [0, 1]].map(([r, y]) => new THREE.Vector2(r, y));
-  const geometry = new THREE.LatheGeometry(profile, 6);
-  geometry.deleteAttribute('uv');
-  return geometry;
-}
+/** Broad crowns (chestnut, schima, fodder trees): a main mass and a few smaller ones off its sides and top, each its own way lopsided. */
+const BROAD_CROWNS: readonly (readonly Lump[])[] = [
+  [[0, 0.5, 0, 0.66, 0.4], [0.45, 0.62, 0.15, 0.45, 0.32], [-0.42, 0.7, -0.2, 0.42, 0.28], [0.05, 0.85, 0.1, 0.34, 0.15]],
+  [[0.1, 0.45, 0, 0.6, 0.36], [-0.5, 0.55, 0.1, 0.42, 0.3], [0.35, 0.74, -0.12, 0.45, 0.26], [-0.12, 0.84, 0.2, 0.3, 0.16]],
+  [[0, 0.42, 0, 0.55, 0.32], [0.22, 0.64, 0.1, 0.48, 0.27], [-0.25, 0.76, -0.1, 0.38, 0.22], [0.05, 0.9, 0, 0.24, 0.1]],
+];
+/**
+ * Hill pines (chir pine): tall, the crown in broad overlapping clumps over a short stem, rounding
+ * off at the top; not a cone. The stem is drawn (about 0.7 m across, so a pixel or so far off):
+ * without it the crown floats over the crest.
+ */
+const PINE_CROWNS: readonly (readonly Lump[])[] = [
+  [[0, 0.2, 0, 0.1, 0.22], [0, 0.4, 0, 0.5, 0.18], [0.15, 0.56, 0.08, 0.56, 0.2], [-0.12, 0.71, -0.05, 0.48, 0.18], [0.05, 0.86, 0.03, 0.32, 0.14]],
+  [[0, 0.2, 0, 0.1, 0.22], [0.05, 0.42, 0, 0.52, 0.19], [-0.16, 0.58, 0.05, 0.54, 0.19], [0.12, 0.72, -0.08, 0.45, 0.17], [-0.04, 0.87, 0.04, 0.3, 0.13]],
+];
 
-/** Late-autumn crowns, dark to light; a few turned; pines darker and bluer. */
+/** Late-autumn crowns, dark to light; a few turned (muted: a bright one stood out on a crest like a ball); pines darker and bluer, never turned. */
 const CROWN_TONES = [0x1d2d12, 0x2b4019, 0x384d1d, 0x475823];
-const TURNED = 0x6a5a26;
+const TURNED = 0x564d26;
 const PINE_TONES = [0x16261a, 0x22361d];
 
+/** Every crown drawn, with the tones it takes and whether it may be turned. */
+const CROWNS = [
+  ...BROAD_CROWNS.map((lumps) => ({ lumps, tones: CROWN_TONES, turns: true })),
+  ...PINE_CROWNS.map((lumps) => ({ lumps, tones: PINE_TONES, turns: false })),
+];
+
+const next = new THREE.Color();
+
 function createTrees(data: Float32Array): THREE.InstancedMesh[] {
-  const count = data.length / TREE_STRIDE;
-  // Two round crowns and a pine: each tree is one of the three.
-  const kindOf = (i: number): number => (data[i * TREE_STRIDE + 6]! > 0.5 ? 2 : i % 2);
+  // Each tree one of the crowns of its kind, picked by its index.
+  const trees = CROWNS.map((): number[] => []);
+  for (let i = 0; i < data.length / TREE_STRIDE; i++) {
+    const pine = data[i * TREE_STRIDE + 6]! > 0.5;
+    trees[pine ? BROAD_CROWNS.length + (i % PINE_CROWNS.length) : i % BROAD_CROWNS.length]!.push(i);
+  }
   const tree = attribute('aTree', 'vec4');
   // Darker low in the crown, where it shades itself.
   const material = matt(tree.rgb.mul(positionGeometry.y.mul(0.6).add(0.55)), tree.a);
   const meshes: THREE.InstancedMesh[] = [];
-  for (let kind = 0; kind < 3; kind++) {
-    const mine: number[] = [];
-    for (let i = 0; i < count; i++) if (kindOf(i) === kind) mine.push(i);
-    if (mine.length === 0) continue;
-    const geometry = kind === 2 ? pineGeometry() : crownGeometry(11 + kind * 7.3);
+  CROWNS.forEach(({ lumps, tones, turns }, shape) => {
+    const mine = trees[shape]!;
+    if (mine.length === 0) return;
+    const geometry = crownGeometry(lumps, 11 + shape * 7.3);
     const tints = new Float32Array(mine.length * 4);
     const mesh = new THREE.InstancedMesh(geometry, material, mine.length);
     mine.forEach((i, n) => {
@@ -225,19 +261,18 @@ function createTrees(data: Float32Array): THREE.InstancedMesh[] {
       t.set(data[at]!, data[at + 1]!, data[at + 2]!);
       s.set(data[at + 3]!, data[at + 4]!, data[at + 3]!);
       mesh.setMatrixAt(n, m.compose(t, q.setFromAxisAngle(UP, tone * 40), s));
-      const tones = kind === 2 ? PINE_TONES : CROWN_TONES;
       const along = ((tone * 7.3) % 1) * (tones.length - 1);
       const low = Math.floor(along);
-      c.setHex(tones[low]!).lerp(new THREE.Color(tones[Math.min(low + 1, tones.length - 1)]!), along - low);
-      if (kind < 2 && tone > 0.955) c.setHex(TURNED);
+      c.setHex(tones[low]!).lerp(next.setHex(tones[Math.min(low + 1, tones.length - 1)]!), along - low);
+      if (turns && tone > 0.98) c.setHex(TURNED);
       tints.set([c.r, c.g, c.b, data[at + 7]!], n * 4);
     });
     geometry.setAttribute('aTree', new THREE.InstancedBufferAttribute(tints, 4));
-    mesh.name = `hill-trees-${kind}`;
+    mesh.name = `hill-trees-${shape}`;
     mesh.matrixAutoUpdate = false;
     mesh.computeBoundingSphere();
     meshes.push(mesh);
-  }
+  });
   return meshes;
 }
 

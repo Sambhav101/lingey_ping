@@ -10,6 +10,7 @@
  * Head-local frame (src/rider/anchors.ts): origin at the skull centre, x = rider's right,
  * y = up through the crown, z = toward the back of the head.
  */
+import { clamp } from '../core/math';
 import { noise3, createRandom } from '../core/random';
 import type { RiderPose, Vec3 } from '../sim/pose';
 import type { Capsule, RiderColliders, Sphere } from './anchors';
@@ -123,6 +124,12 @@ export function scalpPoint(d: Readonly<Vec3>, out: Vec3, normal?: Vec3): Vec3 {
  * stays on its guide's side of it, above `noFly` no flyaway stands off.
  */
 export const PARTING_HEIGHT = { clear: 0.3, comb: 0.45, ownSide: 0.5, noFly: 0.55 } as const;
+/**
+ * How far back the parting runs (the z of the unit direction): hair beside it is combed out to its
+ * side up to `full` and not at all from `gone`, about where the cap's painted parting fades out
+ * (materials.ts). A real centre parting ends at the crown; behind it the hair falls over the back.
+ */
+export const PARTING_BACK = { full: 0.2, gone: 0.55 } as const;
 
 /** Combed direction at a root: away from a centre parting, down and back, lifted a little. */
 export function combDirection(d: Readonly<Vec3>, n: Readonly<Vec3>, out: Vec3): Vec3 {
@@ -133,7 +140,11 @@ export function combDirection(d: Readonly<Vec3>, n: Readonly<Vec3>, out: Vec3): 
   // midline, the two sides met behind the crown and twisted into a knot.)
   // (Only from the crown back: at the front it swept the hair off both sides of the parting and
   // left the cap bare there.)
-  const parted = Math.max(d.y - PARTING_HEIGHT.comb, 0) * 1.6 * Math.max(1 - Math.abs(d.x) / 0.45, 0) * Math.min(Math.max((d.z + 0.35) / 0.4, 0), 1);
+  // (And only as far back as the parting runs: combed out all the way down the back of the head,
+  // the two sides left a bare strip 2-3 cm wide from the crown down, seen from above or behind
+  // at a high swing. Owner, 2026-12-08.)
+  const behind = clamp((PARTING_BACK.gone - d.z) / (PARTING_BACK.gone - PARTING_BACK.full), 0, 1);
+  const parted = Math.max(d.y - PARTING_HEIGHT.comb, 0) * 1.6 * Math.max(1 - Math.abs(d.x) / 0.45, 0) * clamp((d.z + 0.35) / 0.4, 0, 1) * behind;
   // From the front of the top, hair goes back over the head, a little to its side. (Aimed down and
   // back, flattening that onto the scalp there left only its sideways part: nothing covered the
   // top of the head behind the hairline.)
@@ -181,6 +192,20 @@ export function hairlineDirections(): Vec3[] {
   return [0.07, 0.2, 0.34, 0.48].flatMap((x) => [1, -1].map((side) => ({ x: side * x, y: 0.6, z: -Math.sqrt(1 - x * x - 0.36) })));
 }
 
+/**
+ * Guides along both edges of the centre parting, from the hairline back to the crown. A lock
+ * is drawn as its guide moved across the guide's own direction (hair.ts), so hair combed out from
+ * the parting starts no nearer to it than its guide's root: with only the evenly spread guides,
+ * 0.5-1.2 cm off it on one side, the parting showed as a bare band 1-2.5 cm wide. (Not past
+ * z = 0.34: a pair at the crown itself, combed down, swung out in loops across the back at a peak.)
+ */
+export function partingDirections(): Vec3[] {
+  return [-0.6, -0.36, -0.12, 0.12, 0.34].flatMap((z) => [1, -1].map((side) => ({ x: side * 0.035, y: Math.sqrt(1 - 0.035 * 0.035 - z * z), z })));
+}
+
+/** Guides of the full head of hair: 120 spread evenly, the rest along the hairline and the parting. */
+export const HAIR_GUIDES = 120 + hairlineDirections().length + partingDirections().length;
+
 export interface HairOptions {
   guides?: number;
   points?: number;
@@ -188,7 +213,7 @@ export interface HairOptions {
 }
 
 export function createHairSim(options: HairOptions = {}): HairSim {
-  const guides = options.guides ?? 128;
+  const guides = options.guides ?? HAIR_GUIDES;
   const points = options.points ?? 18;
   const random = createRandom(options.seed ?? 4021);
   const rootLocal = new Float32Array(guides * 3);
@@ -206,9 +231,10 @@ export function createHairSim(options: HairOptions = {}): HairSim {
   const p: Vec3 = { x: 0, y: 0, z: 0 };
   const n: Vec3 = { x: 0, y: 0, z: 0 };
   const c: Vec3 = { x: 0, y: 0, z: 0 };
-  // (Only a full head of hair takes the hairline's: the small sims the tests run stay evenly spread.)
-  const hairline = guides >= 64 ? hairlineDirections() : [];
-  [...scalpDirections(guides - hairline.length), ...hairline].forEach((d, g) => {
+  // (Only a full head of hair takes the hairline's and the parting's: the small sims the tests run
+  // stay evenly spread.)
+  const edges = guides >= 64 ? [...hairlineDirections(), ...partingDirections()] : [];
+  [...scalpDirections(guides - edges.length), ...edges].forEach((d, g) => {
     scalpPoint(d, p, n);
     combDirection(d, n, c);
     rootLocal.set([p.x, p.y, p.z], g * 3);

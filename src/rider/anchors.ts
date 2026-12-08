@@ -85,7 +85,10 @@ export function collidersFromFrames(fr: readonly BoneFrame[], out: RiderCollider
   // down: pinched between them, a lock never settled; tests/hair.test.ts.)
   setCap(out.shoulders[0], S, [-0.03, 0.453 + SHOULDER_RISE, 0.014], S, [-reach, 0.437 + SHOULDER_RISE, 0.004], 0.05);
   setCap(out.shoulders[1], S, [0.03, 0.453 + SHOULDER_RISE, 0.014], S, [reach, 0.437 + SHOULDER_RISE, 0.004], 0.05);
-  setCap(out.back[0]!, S, [-0.082, 0.37, 0.04], S, [0.082, 0.37, 0.04], 0.072);
+  // Over the upper back (topShape's), with the hair's chest capsule (hairShapes) under it: down the
+  // middle within 1 cm of the kurta from y 0.32 and within 4 mm from 0.36 to 0.42; at most 1.4 cm
+  // inside it, 1.8 cm off it at the outer edge where the back narrows. (Narrower, x ±0.06, hair at the edge sank 5.5 cm at y 0.32.)
+  setCap(out.back[0]!, S, [-0.075, 0.375, 0.032], S, [0.075, 0.375, 0.032], 0.082);
   setCap(out.back[1]!, S, [-0.04, 0.17, 0.02], S, [0.04, 0.17, 0.02], 0.1);
   return out;
 }

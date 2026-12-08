@@ -64,6 +64,7 @@ import {
   createHairShapes,
   createHairSim,
   FACE_SPHERES_LOCAL,
+  HAIR_GUIDES,
   hairShapes,
   type HairInput,
 } from './hairSim';
@@ -214,7 +215,7 @@ function strips(
 
 export function createHair({ rig, renderer, detail }: BuildContext): Hair {
   const q = Math.min(Math.max(detail, 0.4), 1);
-  const sim = createHairSim({ guides: 128, points: 18 });
+  const sim = createHairSim({ guides: HAIR_GUIDES, points: 18 });
   const G = sim.guides, P = sim.points;
 
   // --- Locks (ribbons): aStrand = (guide, t, side, seed), aRoot = (offset, length),
@@ -277,9 +278,13 @@ export function createHair({ rig, renderer, detail }: BuildContext): Hair {
     const f: N = s.sub(i).toVar();
     const base: N = int(g).mul(P);
     const at = (k: N): N => buf.element(base.add(int(k))).xyz;
-    const p0: N = at(max(i.sub(1), 0)).toVar();
     const p1: N = at(i).toVar();
     const p2: N = at(i.add(1)).toVar();
+    // Before the root, the root's mirror image across it (p1 - (p2 - p1)): so the curve starts at
+    // the root itself. With the root repeated there it started a sixth of the first segment along
+    // (some 5 mm), which left a bare band either side of the parting (owner, 2026-12-08).
+    const first: N = float(1).sub(min(i, 1));
+    const p0: N = at(max(i.sub(1), 0)).add(p1.sub(p2).mul(first)).toVar();
     const p3: N = at(min(i.add(2), P - 1)).toVar();
     const f2: N = f.mul(f);
     const f3: N = f2.mul(f);

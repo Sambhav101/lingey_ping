@@ -10,6 +10,7 @@ import type { ViewName } from '../core/types';
 import type { RiderPose, Vec3 } from '../sim/pose';
 import type { SwingState } from '../sim/swing';
 import { DEG, clamp } from '../core/math';
+import { PIVOT_HEIGHT, ROPE_LENGTH } from '../core/layout';
 
 
 export interface CameraPose {
@@ -28,12 +29,32 @@ export interface CameraPose {
 export interface Look {
   yaw: number;
   pitch: number;
+  /** How far out the orbit is, times its usual distance (the scroll wheel; only the view from behind uses it). */
+  zoom: number;
 }
 
 export interface LookLimits {
   yaw: number;
   down: number;
   up: number;
+  /** The orbit goes all the way round: yaw wraps instead of stopping. */
+  wrap?: boolean;
+}
+
+/** The scroll wheel's range for the view from behind: about 1.7 to 4.4 m out. */
+export const ZOOM_MIN = 0.7;
+export const ZOOM_MAX = 1.8;
+/** The camera from behind keeps at least this far above the ground (flat at y = 0 round the swing), m. */
+const GROUND_CLEARANCE = 0.3;
+/** Its usual distance from the rider's middle, m. */
+const BEHIND_DISTANCE = 2.45;
+/** The rider's middle, up the seat frame, m; the orbit's centre is ORBIT_DROP above it. */
+const MIDDLE_UP = 0.45;
+const ORBIT_DROP = 0.08;
+
+/** An angle brought into [-pi, pi). */
+export function wrapAngle(a: number): number {
+  return a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
 }
 
 export interface ViewConfig {
@@ -106,7 +127,9 @@ export const VIEWS: Record<ViewName, ViewConfig> = {
   },
   behind: {
     fov: 52,
-    limits: { yaw: 150 * DEG, down: 38 * DEG, up: 22 * DEG },
+    // All the way round her (owner, 2026-12-08: it used to stop at 150 degrees each way; looking
+    // far down and far up was tried and dropped).
+    limits: { yaw: Math.PI, down: 38 * DEG, up: 22 * DEG, wrap: true },
     place(_pose, swing, look, out) {
       // A camera that stays level with the world behind the rider, so that out over the drop the
       // valley is under them instead of sky.
@@ -116,14 +139,24 @@ export const VIEWS: Record<ViewName, ViewConfig> = {
       const pitch = -8 * DEG + 0.03 * theta + look.pitch;
       offset.x = 0;
       offset.y = 0;
-      offset.z = 2.45;
+      offset.z = BEHIND_DISTANCE * look.zoom;
       turn(offset, pitch, yaw, offset);
-      const height = offset.y + 0.08;
-      // World offset from the rider's middle, expressed in the seat frame (which is tilted theta).
       const cos = Math.cos(theta);
       const sin = Math.sin(theta);
+      // Looking up from below, it would go into the ground: it comes in toward her along its line
+      // instead, so it stays above it. (The seat hangs ROPE_LENGTH below the pivot.)
+      const middle = PIVOT_HEIGHT - ROPE_LENGTH * cos + MIDDLE_UP * cos;
+      const lowest = GROUND_CLEARANCE - ORBIT_DROP - middle;
+      if (offset.y < lowest) {
+        const k = lowest / offset.y;
+        offset.x *= k;
+        offset.y *= k;
+        offset.z *= k;
+      }
+      const height = offset.y + ORBIT_DROP;
+      // World offset from the rider's middle, expressed in the seat frame (which is tilted theta).
       out.x = offset.x + 0.06;
-      out.y = 0.45 + cos * height + sin * offset.z;
+      out.y = MIDDLE_UP + cos * height + sin * offset.z;
       out.z = -sin * height + cos * offset.z;
       out.tilt = -theta;
       out.yaw = yaw;
@@ -138,13 +171,14 @@ export function createCameraPose(): CameraPose {
 }
 
 export function clampLook(view: ViewName, look: Readonly<Look>, out: Look): Look {
-  const { yaw, down, up } = VIEWS[view].limits;
-  out.yaw = clamp(look.yaw, -yaw, yaw);
+  const { yaw, down, up, wrap } = VIEWS[view].limits;
+  out.yaw = wrap ? wrapAngle(look.yaw) : clamp(look.yaw, -yaw, yaw);
   out.pitch = clamp(look.pitch, -down, up);
+  out.zoom = clamp(look.zoom, ZOOM_MIN, ZOOM_MAX);
   return out;
 }
 
-const clamped: Look = { yaw: 0, pitch: 0 };
+const clamped: Look = { yaw: 0, pitch: 0, zoom: 1 };
 
 export function cameraPose(
   view: ViewName,
