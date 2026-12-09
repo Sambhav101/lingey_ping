@@ -6,12 +6,11 @@ in late-autumn light, and every swing forward opens the valley below and the sno
 **Live:** https://lingey-ping.vercel.app (laptop or desktop)
 
 **Video:** [watch a 38-second ride with sound](https://github.com/Sambhav101/lingey_ping/releases/download/video-2026-12-08/lingey-ping.mp4)
-(1280×720, 9 MB; [release page](https://github.com/Sambhav101/lingey_ping/releases/tag/video-2026-12-08)).
 
 <table>
   <tr>
-    <td width="50%"><img src="media/clip-eyes.webp" alt="Seen through the rider's eyes, the swing rises toward the valley and the snow peaks"><br>Through her eyes</td>
-    <td width="50%"><img src="media/clip-valley.webp" alt="From the side, the rider swings out above the valley with the river far below"><br>Over the valley</td>
+    <td width="50%"><img src="media/clip-eyes.webp" alt="Seen through the rider's eyes, the swing rises toward the valley and the snow peaks"></td>
+    <td width="50%"><img src="media/clip-valley.webp" alt="From the side, the rider swings out above the valley with the river far below"></td>
   </tr>
 </table>
 
