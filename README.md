@@ -5,16 +5,12 @@ in late-autumn light, and every swing forward opens the valley below and the sno
 
 **Live:** https://lingey-ping.vercel.app (laptop or desktop)
 
-**Video:** [watch a 38-second ride with sound](https://github.com/Sambhav101/lingey_ping/releases/download/video-2026-12-08/lingey-ping.mp4)
-
 <table>
   <tr>
     <td width="50%"><img src="media/clip-eyes.webp" alt="Seen through the rider's eyes, the swing rises toward the valley and the snow peaks"></td>
     <td width="50%"><img src="media/clip-valley.webp" alt="From the side, the rider swings out above the valley with the river far below"></td>
   </tr>
 </table>
-
-The video and clips were recorded from the site on 2026-12-08; it has changed a little since.
 
 A linge ping is the tall four-pole bamboo swing put up across Nepal for Dashain. This one has no
 image, model, sound or data files. The terrain, village, swing, rider, hair, cloth, sky and sound
