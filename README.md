@@ -11,11 +11,7 @@ in late-autumn light, and every swing forward opens the valley below and the sno
 <table>
   <tr>
     <td width="50%"><img src="media/clip-eyes.webp" alt="Seen through the rider's eyes, the swing rises toward the valley and the snow peaks"><br>Through her eyes</td>
-    <td width="50%"><img src="media/clip-behind.webp" alt="From behind, the rider swings out over the hill's edge toward the mountains"><br>From behind</td>
-  </tr>
-  <tr>
     <td width="50%"><img src="media/clip-valley.webp" alt="From the side, the rider swings out above the valley with the river far below"><br>Over the valley</td>
-    <td width="50%"><img src="media/clip-orbit.webp" alt="The camera circles the swing, with a village house and trees behind"><br>Around the swing</td>
   </tr>
 </table>
 
