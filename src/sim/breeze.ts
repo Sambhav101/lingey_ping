@@ -19,6 +19,8 @@ export interface Breeze {
   apparentGravity: Vec3;
   /** Length of `relative`, m/s. */
   airSpeed: number;
+  /** How far true down leans behind the ropes (toward +z of the seat frame), rad: the swing's angle. */
+  tilt: number;
 }
 
 export function createBreeze(): Breeze {
@@ -28,6 +30,7 @@ export function createBreeze(): Breeze {
     relative: { x: 0, y: 0, z: 0 },
     apparentGravity: { x: 0, y: -GRAVITY, z: 0 },
     airSpeed: 0,
+    tilt: 0,
   };
 }
 
@@ -71,5 +74,6 @@ export function updateBreeze(
   out.apparentGravity.x = 0;
   out.apparentGravity.y = -GRAVITY * cos - ropeLength * swing.omega * swing.omega;
   out.apparentGravity.z = GRAVITY * sin + ropeLength * swing.alpha;
+  out.tilt = swing.theta;
   return out;
 }

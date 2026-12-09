@@ -700,6 +700,7 @@ export async function createRider(context: BuildContext): Promise<Part> {
       uniforms.driftPrev.value.copy(uniforms.drift.value);
       uniforms.swayPrev.value.copy(uniforms.sway.value);
       uniforms.scarfPrev.value.copy(uniforms.scarf.value);
+      uniforms.flarePrev.value.copy(uniforms.flare.value);
       uniforms.puffPrev.value.copy(uniforms.puff.value);
       stepCloth(clothMemory, air, breeze, frame.time, frame.dt);
       uniforms.wind.value.set(air.wind.x, air.wind.y, air.wind.z, air.light);
@@ -707,6 +708,7 @@ export async function createRider(context: BuildContext): Promise<Part> {
       uniforms.drift.value.set(air.drift.x, air.drift.y, air.drift.z);
       uniforms.sway.value.fromArray(air.sway);
       uniforms.scarf.value.fromArray(air.scarf);
+      uniforms.flare.value.fromArray(air.flare);
       uniforms.puff.value.set(air.puff[0], air.puff[1], air.puff[2], sleeveFill(air.puff[0]));
     },
   };

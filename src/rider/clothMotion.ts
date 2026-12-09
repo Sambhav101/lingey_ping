@@ -14,6 +14,7 @@ import {
   createPuff,
   createSway,
   driftSpeed,
+  FLARE_SWAY,
   DRIFT_WRAP,
   flutterHz,
   FLUTTER_RATES,
@@ -108,17 +109,19 @@ const sleeveness = (p: Readonly<Vec3>): number => ss(SLEEVE.out[0], SLEEVE.out[1
 /**
  * The flared ends of the sleeves and trouser legs (flare.ts), which hang free: how far the hem
  * trails downwind per m/s of air across the limb (`most` m), the flaps that run down to it (m, and
- * more per m/s, up to `flapMost`), how far it swings with the dupatta's free ends' pendulum
- * (`lever` m), and how much the gusts' passing waves change the trail.
+ * more per m/s, up to `flapMost`), how far it swings with its pendulum (clothSim.ts FLARE_SWAY,
+ * `lever` m), and how much the gusts' passing waves change the trail.
  */
 export const FLARE_GAIN = { trail: 0.0048, most: 0.024, flap: [0.0032, 0.0007], flapMost: 0.01, lever: 0.06, gust: 0.4 } as const;
 
 /**
  * Dupatta, m: where it lies on the body it lifts off it (the middle and, more, the edges) and slides
  * on it; its free ends ripple (constant, per unit puff), `long` times as long as a hem's ripples and
- * twisting by `twist` of them (short, deep and twisting they read as gymnast's ribbons).
+ * twisting by `twist` of them (short, deep and twisting they read as gymnast's ribbons). What the
+ * swing carries off the back ripples as the free ends do, all of it once `fly[1]` m out (none
+ * within `fly[0]`, so never into the back: the ripples are far smaller than the gap).
  */
-export const SCARF_GAIN = { lift: 0.03, edge: 0.045, slide: 0.018, end: [0.002, 0.022], long: 1.8, twist: 0.45 } as const;
+export const SCARF_GAIN = { lift: 0.03, edge: 0.045, slide: 0.018, end: [0.002, 0.022], long: 1.8, twist: 0.45, fly: [0.02, 0.12] } as const;
 /** Cloth sliding a distance s over the body rides up over its curves by about s² / RIDE_UP, m. */
 export const RIDE_UP = 0.05;
 /** Height (seat frame, m) of the shoulders' front, where the dupatta's loop across the chest hangs from. */
@@ -156,6 +159,8 @@ export interface ClothAir {
   sway: [number, number, number, number];
   /** Dupatta ends: right (x, z), left (x, z), rad. */
   scarf: [number, number, number, number];
+  /** The flares' own sway (x, z), rad. */
+  flare: [number, number];
 }
 
 /** Ripples running toward a free edge, -1..1 (materials.ts hemWaves). */
@@ -196,6 +201,17 @@ function swung(ax: number, az: number, lever: number, out: Vec3): Vec3 {
   out.z = Math.sin(az) * lever;
   return out;
 }
+
+/** A direction turned as `swung` turns the hanging cloth: back by az, then out to the side by ax (materials.ts turnedWith). */
+function turnedWith(v: Readonly<Vec3>, ax: number, az: number, out: Vec3): Vec3 {
+  const cx = Math.cos(ax), sx = Math.sin(ax), cz = Math.cos(az), sz = Math.sin(az);
+  const y = v.y * cz + v.z * sz;
+  out.z = v.z * cz - v.y * sz;
+  out.x = v.x * cx - y * sx;
+  out.y = v.x * sx + y * cx;
+  return out;
+}
+const turnedScratch = { x: 0, y: 0, z: 0 };
 
 const dirOf = (w: Readonly<Vec3>): Vec3 => {
   const s = Math.max(Math.hypot(w.x, w.y, w.z), 0.05);
@@ -323,7 +339,7 @@ export function flareOffset(t: number, gap: number, angle: number, axis: Readonl
   const gust = 1 + FLARE_GAIN.gust * Math.sin(air.flutter * FLUTTER_RATES.travel + angle - t * 3);
   const flap =
     Math.min(FLARE_GAIN.flap[0] + FLARE_GAIN.flap[1] * speed, FLARE_GAIN.flapMost) * t * t * (Math.sin(air.flutter - t * 9 + angle * 3) * 0.65 + Math.sin(air.flutter * FLUTTER_RATES.second - t * 13 - angle * 5) * 0.35);
-  swung(air.scarf[0], air.scarf[1], t * FLARE_GAIN.lever, out);
+  swung(air.flare[0], air.flare[1], t * FLARE_GAIN.lever, out);
   out.x = (out.x + ax * trail * gust + radial.x * flap) * motion;
   out.y = (out.y + ay * trail * gust + radial.y * flap) * motion;
   out.z = (out.z + az * trail * gust + radial.z * flap) * motion;
@@ -338,8 +354,8 @@ export function flareOffset(t: number, gap: number, angle: number, axis: Readonl
 
 /**
  * The dupatta: the displacement of a point `p` (bind position) with normal `n`, aRibbon (across
- * 0..1, free) and aRibbonM (across, along, to the edge; m), m. `hinge` is where the free ends leave
- * the back (materials.ts SCARF_HINGE). Mirrors materials.ts createDupattaMaterial.
+ * 0..1, free) and aRibbonM (across, along, to the edge; m), m. `hinge` is how far along the cloth the ends swing
+ * from (clothSim.ts SCARF_HINGE_ALONG). Mirrors materials.ts createDupattaMaterial.
  */
 export function scarfOffset(p: Readonly<Vec3>, n: Readonly<Vec3>, across01: number, free: number, m: Readonly<Vec3>, hinge: number, air: Readonly<ClothAir>, out: Vec3): Vec3 {
   const warp = noise3(p.x * 6 + 1.3, p.y * 6 + 1.3, p.z * 6 + 1.3) * 2.0;
@@ -351,7 +367,7 @@ export function scarfOffset(p: Readonly<Vec3>, n: Readonly<Vec3>, across01: numb
   const lee = ss(-0.35, 0.45, facing);
   const rippling = hemWaves(m.y / SCARF_GAIN.long, m.x, air.flutter, warp);
   const twist = (across01 - 0.5) * 2 * Math.sin(m.y * (TAU / 0.33) - air.flutter * FLUTTER_RATES.twist + 1.3);
-  const ends = free * (SCARF_GAIN.end[0] + SCARF_GAIN.end[1] * puff) * air.light * (rippling * (1 + 0.6 * nearEdge) + twist * SCARF_GAIN.twist);
+  const waves = (SCARF_GAIN.end[0] + SCARF_GAIN.end[1] * puff) * air.light * (rippling * (1 + 0.6 * nearEdge) + twist * SCARF_GAIN.twist);
   // On the body the waves run on across the middle of the chest from one half to the other:
   // mirrored there, they folded it into a crease down the middle.
   const run = p.x >= 0 ? m.y : -m.y;
@@ -361,31 +377,37 @@ export function scarfOffset(p: Readonly<Vec3>, n: Readonly<Vec3>, across01: numb
   const slide = upper * puff * air.light * SCARF_GAIN.slide * (0.4 + 1.2 * bulge);
   const ride = (slide * slide * (1 - facing * facing)) / RIDE_UP;
   const lifted = upper * hairFree * puff * air.light * mix(0.35, 1, lee) * (bulge * SCARF_GAIN.lift + edge * SCARF_GAIN.edge) + ride;
-  const drop = Math.max(hinge - p.y, 0);
-  const right = p.x >= 0;
-  swung(air.scarf[right ? 0 : 2], air.scarf[right ? 1 : 3], (drop * drop) / (drop + 0.05), out);
+  const drop = Math.max(m.y - hinge, 0);
+  const ax = air.scarf[p.x >= 0 ? 0 : 2], az = air.scarf[p.x >= 0 ? 1 : 3];
+  swung(ax, az, (drop * drop) / (drop + 0.05), out);
   const loop = swung(air.sway[2], air.sway[3], Math.max(LOOP_TOP - p.y, 0) * (1 - ss(0.18, 0.27, m.y)), { x: 0, y: 0, z: 0 });
-  const h = ends + lifted;
   // What lies on the body is never swung into it.
-  const into = Math.max(-((out.x + loop.x) * n.x + (out.y + loop.y) * n.y + (out.z + loop.z) * n.z), 0) * upper;
+  const away = (out.x + loop.x) * n.x + (out.y + loop.y) * n.y + (out.z + loop.z) * n.z;
+  const into = Math.max(-away, 0) * upper;
   out.x += n.x * into;
   out.y += n.y * into;
   out.z += n.z * into;
-  out.x += loop.x + n.x * h + (dir.x - n.x * facing) * slide;
-  out.y += loop.y + n.y * h + (dir.y - n.y * facing) * slide;
-  out.z += loop.z + n.z * h + (dir.z - n.z * facing) * slide;
+  // It flutters as a free end where it hangs free and wherever the swing has carried it off the back,
+  // its ripples turned with it.
+  const fly = Math.max(free, ss(SCARF_GAIN.fly[0], SCARF_GAIN.fly[1], away + into));
+  const w = turnedWith(n, ax * fly, az * fly, turnedScratch);
+  const ripple = fly * waves;
+  out.x += loop.x + w.x * ripple + n.x * lifted + (dir.x - n.x * facing) * slide;
+  out.y += loop.y + w.y * ripple + n.y * lifted + (dir.y - n.y * facing) * slide;
+  out.z += loop.z + w.z * ripple + n.z * lifted + (dir.z - n.z * facing) * slide;
   return out;
 }
 
-/** The cloth's slow parts with memory: the back panel, the chest loop, the two ends, and the three fills. */
+/** The cloth's slow parts with memory: the back panel, the chest loop, the two ends, the flares, and the three fills. */
 export interface ClothMemory {
   panel: Sway;
   loop: Sway;
   ends: [Sway, Sway];
+  flare: Sway;
   puffs: [Puff, Puff, Puff];
 }
-export const createClothMemory = (): ClothMemory => ({ panel: createSway(), loop: createSway(), ends: [createSway(), createSway()], puffs: [createPuff(), createPuff(), createPuff()] });
-export const createClothAir = (): ClothAir => ({ wind: { x: 0, y: 0, z: 0 }, light: 1, flutter: 0, drift: { x: 0, y: 0, z: 0 }, puff: [0, 0, 0], sway: [0, 0, 0, 0], scarf: [0, 0, 0, 0] });
+export const createClothMemory = (): ClothMemory => ({ panel: createSway(), loop: createSway(), ends: [createSway(), createSway()], flare: createSway(), puffs: [createPuff(), createPuff(), createPuff()] });
+export const createClothAir = (): ClothAir => ({ wind: { x: 0, y: 0, z: 0 }, light: 1, flutter: 0, drift: { x: 0, y: 0, z: 0 }, puff: [0, 0, 0], sway: [0, 0, 0, 0], scarf: [0, 0, 0, 0], flare: [0, 0] });
 
 const wrapDrift = (v: number): number => v - Math.floor(v / DRIFT_WRAP) * DRIFT_WRAP;
 
@@ -403,8 +425,9 @@ export function stepCloth(memory: ClothMemory, air: ClothAir, breeze: Readonly<B
   air.wind.z = rel.z;
   air.light = lightness(-weight.y, GRAVITY) ** (6 / (6 + 0.6 * breeze.airSpeed * breeze.airSpeed));
   stepSway(memory.panel, PANEL_SWAY, rel, weight, time, dt);
-  stepSway(memory.ends[0], SCARF_SWAY[0], rel, weight, time, dt);
-  stepSway(memory.ends[1], SCARF_SWAY[1], rel, weight, time, dt);
+  stepSway(memory.ends[0], SCARF_SWAY[0], rel, weight, time, dt, breeze.tilt);
+  stepSway(memory.ends[1], SCARF_SWAY[1], rel, weight, time, dt, breeze.tilt);
+  stepSway(memory.flare, FLARE_SWAY, rel, weight, time, dt);
   stepSway(memory.loop, LOOP_SWAY, rel, weight, time, dt);
   const fills = [KURTA_PUFF, LEG_PUFF, SCARF_PUFF] as const;
   for (let i = 0; i < 3; i++) {
@@ -419,6 +442,8 @@ export function stepCloth(memory: ClothMemory, air: ClothAir, breeze: Readonly<B
   air.scarf[1] = memory.ends[0].z;
   air.scarf[2] = memory.ends[1].x;
   air.scarf[3] = memory.ends[1].z;
+  air.flare[0] = memory.flare.x;
+  air.flare[1] = memory.flare.z;
   air.flutter = (air.flutter + dt * 2 * Math.PI * flutterHz(breeze.airSpeed)) % FLUTTER_WRAP;
   const carried = (dt * driftSpeed(breeze.airSpeed)) / Math.max(breeze.airSpeed, 1e-6);
   air.drift.x = wrapDrift(air.drift.x + rel.x * carried);

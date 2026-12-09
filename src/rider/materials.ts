@@ -60,7 +60,7 @@ import { CAP_SET_BACK, capOpening, FACE, KURTA_HEM, NECKLINE, PRINT, SURUWAL_HEM
 import type { Flare } from './flare';
 import { PALM_CREASES, type HandModel, type PalmLines } from './hand';
 import { FINGER_SHADOW, type Shade } from './handShadow';
-import { DRIFT_WRAP, FLUTTER_RATES } from './clothSim';
+import { DRIFT_WRAP, FLUTTER_RATES, SCARF_HINGE_ALONG } from './clothSim';
 import { BILLOW_WAVES, CLOTH_GAIN, DRIFT_WAVES, FLARE_GAIN, FOLD_GAIN, FOLD_WAVES, HAIR_BACK, HAIR_SIDE, LOOP_TOP, OFF_BODY_CORE, OFF_BODY_NORMAL, RIDE_UP, RIPPLE_LIFT, SCARF_GAIN, SLEEVE } from './clothMotion';
 
 export { DRIFT_WAVES };
@@ -84,7 +84,7 @@ export interface RiderUniforms {
    * frame, m/s, with the cloth's lightness in w; flutter = phase of the ripples running to the
    * hems, rad; drift = how far the fine ripples have been carried, m (wrapped at DRIFT_WRAP);
    * sway = the back panel's pendulum and the dupatta's chest loop (x, z angles each, rad); scarf =
-   * the dupatta's ends (right x, z; left x, z); puff = how full the air makes the kurta, the
+   * the dupatta's ends (right x, z; left x, z); flare = the flared sleeve and trouser ends (x, z); puff = how full the air makes the kurta, the
    * suruwal and the dupatta. See clothSim.ts and clothMotion.ts.
    */
   wind: { value: THREE.Vector4 };
@@ -97,6 +97,8 @@ export interface RiderUniforms {
   swayPrev: { value: THREE.Vector4 };
   scarf: { value: THREE.Vector4 };
   scarfPrev: { value: THREE.Vector4 };
+  flare: { value: THREE.Vector2 };
+  flarePrev: { value: THREE.Vector2 };
   puff: { value: THREE.Vector4 };
   puffPrev: { value: THREE.Vector4 };
   /** Each bone's current origin and long axis (seat frame), in pairs: offBody. */
@@ -119,6 +121,8 @@ export function createRiderUniforms(): RiderUniforms {
     swayPrev: uniform(new THREE.Vector4()),
     scarf: uniform(new THREE.Vector4()),
     scarfPrev: uniform(new THREE.Vector4()),
+    flare: uniform(new THREE.Vector2()),
+    flarePrev: uniform(new THREE.Vector2()),
     puff: uniform(new THREE.Vector4()),
     puffPrev: uniform(new THREE.Vector4()),
     bones: uniformArray(Array.from({ length: BONE_COUNT * 2 }, () => new THREE.Vector4()), 'vec4'),
@@ -755,12 +759,13 @@ interface Air {
   drift: N;
   sway: N;
   scarf: N;
+  flare: N;
   puff: N;
 }
 const airOf = (u: RiderUniforms, previous: boolean): Air =>
   previous
-    ? { wind: u.windPrev as N, flutter: u.flutterPrev as N, drift: u.driftPrev as N, sway: u.swayPrev as N, scarf: u.scarfPrev as N, puff: u.puffPrev as N }
-    : { wind: u.wind as N, flutter: u.flutter as N, drift: u.drift as N, sway: u.sway as N, scarf: u.scarf as N, puff: u.puff as N };
+    ? { wind: u.windPrev as N, flutter: u.flutterPrev as N, drift: u.driftPrev as N, sway: u.swayPrev as N, scarf: u.scarfPrev as N, flare: u.flarePrev as N, puff: u.puffPrev as N }
+    : { wind: u.wind as N, flutter: u.flutter as N, drift: u.drift as N, sway: u.sway as N, scarf: u.scarf as N, flare: u.flare as N, puff: u.puff as N };
 
 /**
  * The air's direction (unit) and which way the cloth faces it, 0 windward .. 1 lee: in the vertex
@@ -833,6 +838,12 @@ function skinWaves(air: Air, warp: N): N {
 
 /** A length `lever` (m) turned about its hinge by the sway angles (x, z): out and up (clothSim.ts, swayOffset). */
 const swung = (angles: N, lever: N): N => vec3(sin(angles.x), float(1).sub(cos(angles.x).mul(cos(angles.y))), sin(angles.y)).mul(lever);
+/** A direction turned as swung turns the hanging cloth: back by angles.y, then out to the side by angles.x (clothMotion.ts turnedWith). */
+const turnedWith = (v: N, angles: N): N => {
+  const cx: N = cos(angles.x), sx: N = sin(angles.x), cz: N = cos(angles.y), sz: N = sin(angles.y);
+  const y: N = v.y.mul(cz).add(v.z.mul(sz));
+  return vec3(v.x.mul(cx).sub(y.mul(sx)), v.x.mul(sx).add(y.mul(cx)), v.z.mul(cz).sub(v.y.mul(sz)));
+};
 
 /** aSeam = (seam, swing, lift, held): see clothWind. `SEAM` is 1 on plain cloth, 0 along the garment's seams. */
 const seamAttr: N = attribute('aSeam', 'vec4');
@@ -974,7 +985,7 @@ function flareWind(m: THREE.NodeMaterial, u: RiderUniforms, relief: N, motion: n
     const across1: N = across.length();
     const trail: N = speed.mul(FLARE_GAIN.trail).min(FLARE_GAIN.most).mul(across1.div(speed.max(0.05)).min(1)).mul(t.pow(1.5)).div(across1.max(0.3));
     const gust: N = sin(air.flutter.mul(FLUTTER_RATES.travel).add(angle).sub(t.mul(3))).mul(FLARE_GAIN.gust).add(1);
-    const free: N = swung(air.scarf.xy, t.mul(FLARE_GAIN.lever)).add(across.mul(trail.mul(gust))).add(radial.mul(flapOf(air, t, angle))).mul(motion);
+    const free: N = swung(air.flare, t.mul(FLARE_GAIN.lever)).add(across.mul(trail.mul(gust))).add(radial.mul(flapOf(air, t, angle))).mul(motion);
     return free.add(radial.mul(gap.negate().sub(dot(free, radial)).max(0)));
   };
   const now = airOf(u, false);
@@ -1278,9 +1289,9 @@ export function createDupattaMaterial(u: RiderUniforms): THREE.MeshSSSNodeMateri
   const cq: N = vec3(q.x.mul(45), run.mul(6), blot);
   const crinkle: N = noise3d(cq).mul(smoothstep(1.0, 0.35, length(fwidth(cq))));
   const voile: N = aaSin(q.x.mul(TAU / 0.0009)).add(aaSin(q.y.mul(TAU / 0.0009))).mul(0.000003);
-  // In the air (clothMotion.ts scarfOffset is the same on the CPU). Each hanging end swings as a
-  // pendulum about where it leaves the back (clothSim.ts), bending in over its first few
-  // centimetres; ripples run down it to the tip, larger at the edges, and it twists about its own
+  // In the air (clothMotion.ts scarfOffset is the same on the CPU). Each end swings as a pendulum
+  // (clothSim.ts) from just past the top of the shoulder (SCARF_HINGE_ALONG), off the back and out behind her,
+  // bending in over its first few centimetres; ripples run down it to the tip, larger at the edges, and it twists about its own
   // length as they pass. Where it lies on the body it is only loosely held: it lifts off in slow
   // bulges that travel along it and more at its edges, which flutter (most on the lee side, never
   // into the body, and not through the hair down the back), and slides on it with the air; the
@@ -1293,7 +1304,8 @@ export function createDupattaMaterial(u: RiderUniforms): THREE.MeshSSSNodeMateri
   // (clothMotion.ts underHair.)
   const hairFree: N = float(1).sub(smoothstep(HAIR_BACK[0], HAIR_BACK[1], pg.z).mul(smoothstep(HAIR_SIDE[1], HAIR_SIDE[0], abs(pg.x))).mul(smoothstep(0.3, 0.36, pg.y)));
   const loopLever: N = max(float(LOOP_TOP).sub(pg.y), 0).mul(smoothstep(0.27, 0.18, q.y));
-  const endsAmp = (air: Air): N => free.mul(air.puff.z.mul(SCARF_GAIN.end[1]).add(SCARF_GAIN.end[0])).mul(air.wind.w);
+  /** The free ends' ripple amplitude where it flies (`fly`, 0..1), m. */
+  const endsAmp = (air: Air, fly: N): N => fly.mul(air.puff.z.mul(SCARF_GAIN.end[1]).add(SCARF_GAIN.end[0])).mul(air.wind.w);
   /** The free ends' ripples and twist (times endsAmp, m). */
   const endsWave = (air: Air, wp: N): N => {
     const twist: N = r.x.sub(0.5).mul(2).mul(sin(q.y.mul(TAU / 0.33).sub(air.flutter.mul(FLUTTER_RATES.twist)).add(1.3)));
@@ -1322,24 +1334,34 @@ export function createDupattaMaterial(u: RiderUniforms): THREE.MeshSSSNodeMateri
     const l = lies(air, side, warp);
     return { lifted: fill.mul(l.off).add(fill.mul(fill).mul(l.ride)), slide: side.dir.sub(normalLocal.mul(side.facing)).mul(fill.mul(l.slide)) };
   };
+  const endAngles = (air: Air): N => mix(air.scarf.zw, air.scarf.xy, step(0, pg.x));
   const swing = (air: Air): N => {
-    const drop: N = max(float(SCARF_HINGE).sub(pg.y), 0);
-    return swung(mix(air.scarf.zw, air.scarf.xy, step(0, pg.x)), drop.mul(drop).div(drop.add(0.05))).add(swung(air.sway.zw, loopLever));
+    const drop: N = max(q.y.sub(SCARF_HINGE_ALONG), 0);
+    return swung(endAngles(air), drop.mul(drop).div(drop.add(0.05))).add(swung(air.sway.zw, loopLever));
   };
   // (What lies on the body is never swung into it.)
   const carried = (air: Air): N => {
     const s: N = swing(air);
     return s.add(normalLocal.mul(max(dot(s, normalLocal).negate(), 0).mul(upper)));
   };
-  const sway = (air: Air, h: { lifted: N; slide: N }): N => carried(air).add(h.slide).add(normalLocal.mul(endsAmp(air).mul(endsWave(air, warp)).add(h.lifted)));
+  // It flutters as a free end where it hangs free and wherever the swing has carried it off the back,
+  // its ripples turned with it (on an end streaming level they rise and fall, not run along it).
+  const flying = (c: N): N => max(free, smoothstep(SCARF_GAIN.fly[0], SCARF_GAIN.fly[1], dot(c, normalLocal)));
+  const sway = (air: Air, h: { lifted: N; slide: N }, c: N = carried(air), fly: N = flying(c)): N => {
+    const waves: N = turnedWith(normalLocal, endAngles(air).mul(fly)).mul(endsAmp(air, fly).mul(endsWave(air, warp)));
+    return c.add(h.slide).add(normalLocal.mul(h.lifted)).add(waves);
+  };
   const now = airOf(u, false);
   const hNow = held(now);
+  const cNow: N = carried(now);
+  const flyNow: N = flying(cNow);
+  const swayNow: N = sway(now, hNow, cNow, flyNow);
   const before = airOf(u, true);
   m.positionNode = Fn(() => {
     positionPrevious.addAssign(sway(before, held(before)));
-    return positionLocal.add(sway(now, hNow));
+    return positionLocal.add(swayNow);
   })();
-  m.castShadowPositionNode = positionLocal.add(sway(now, hNow));
+  m.castShadowPositionNode = positionLocal.add(swayNow);
   // The normal: the same heights per pixel (clothNormal).
   const n: N = clothNormal(normalLocal);
   const wp: N = varying(warp);
@@ -1350,13 +1372,10 @@ export function createDupattaMaterial(u: RiderUniforms): THREE.MeshSSSNodeMateri
     .add(slopesOf(max(swungOut, swungOut.mul(free))))
     .add(slopesOf(l.off).mul(fill))
     .add(slopesOf(l.ride).mul(fill.mul(fill)))
-    .add(slopesOf(endsWave(now, wp)).mul(endsAmp(now)));
+    .add(slopesOf(endsWave(now, wp)).mul(endsAmp(now, varying(flyNow))));
   m.normalNode = bumpSlopes(slope);
   return m;
 }
-
-/** Height (seat frame, m) where the dupatta's ends leave the back and hang free. */
-export const SCARF_HINGE = 0.1;
 
 /**
  * ?riderdebug=ids: each garment part one flat colour, the motion kept, so a render shows on screen
